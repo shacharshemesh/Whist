@@ -1,0 +1,80 @@
+import { z } from 'zod';
+import type { Card, GameView, PlayerCount } from './game/types';
+
+export const tokenSchema = z.string().regex(/^[0-9a-f]{64}$/);
+const nickname = z.string().trim().min(1).max(20);
+const playerCount = z.union([z.literal(3), z.literal(4)]);
+const card = z.custom<Card>((value) => typeof value === 'string' && /^[CDHS]([2-9]|1[0-4])$/.test(value));
+
+export const schemas = {
+  create: z.object({ nickname, playerCount }),
+  join: z.object({
+    nickname,
+    code: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z2-9]{5}$/),
+  }),
+  settings: z.object({ playerCount, totalHands: z.number().int() }),
+  action: z.discriminatedUnion('type', [
+    z.object({ type: z.literal('pass') }),
+    z.object({ type: z.literal('bidTrump'), count: z.number().int(), suit: z.enum(['C', 'D', 'H', 'S']) }),
+    z.object({ type: z.literal('contract'), count: z.number().int() }),
+    z.object({ type: z.literal('play'), card }),
+  ]),
+};
+
+export type ErrorCode =
+  | 'invalid'
+  | 'roomNotFound'
+  | 'roomFull'
+  | 'gameInProgress'
+  | 'notInRoom'
+  | 'notHost'
+  | 'tooManyPlayers'
+  | 'illegalAction'
+  | 'serverFull'
+  | 'serverError';
+
+export type Result<T = null> = { ok: true; data: T } | { ok: false; error: ErrorCode };
+export type Ack<T = null> = (result: Result<T>) => void;
+
+export interface SeatView {
+  nickname: string | null;
+  kind: 'human' | 'bot';
+  connected: boolean;
+  /** A bot is currently playing this seat's cards. */
+  botControlled: boolean;
+  isHost: boolean;
+}
+
+export interface RoomView {
+  code: string;
+  status: 'lobby' | 'playing';
+  playerCount: PlayerCount;
+  totalHands: number;
+  seats: SeatView[];
+  yourSeat: number;
+  game: GameView | null;
+}
+
+/** Client to server: payload and the data returned in the acknowledgement. */
+export interface Requests {
+  'room:create': [z.input<typeof schemas.create>, { code: string }];
+  'room:join': [z.input<typeof schemas.join>, { code: string }];
+  'room:settings': [z.input<typeof schemas.settings>, null];
+  'room:start': [null, null];
+  'room:lobby': [null, null];
+  'room:leave': [null, null];
+  'game:action': [z.input<typeof schemas.action>, null];
+  'game:next': [null, null];
+}
+
+export type ClientEvents = {
+  [E in keyof Requests]: (payload: Requests[E][0], ack: Ack<Requests[E][1]>) => void;
+};
+
+export interface ServerEvents {
+  'room:state': (room: RoomView) => void;
+}

@@ -1,0 +1,64 @@
+# Whist
+
+Online multiplayer whist for 3 or 4 players, in English and Hebrew. Bots fill empty seats. Node 24+, TypeScript, npm workspaces:
+
+- `client` (`@whist/client`): browser app. Vite, React 19, React Router, Tailwind 4, socket.io-client
+- `server` (`@whist/server`): game server. NestJS 12 with a Socket.IO gateway, Zod, run with tsx (no build step)
+- `shared` (`@whist/shared`): game rules and the client/server protocol
+
+`client` and `server` both import `shared`, and never each other. `rules.md` is the source of truth for game rules.
+
+## Commands
+
+Run from the root:
+
+- `npm run dev`: client and server together, http://localhost:3000, this computer only. `dev:client` and `dev:server` run one of them
+- `npm run build && npm start`: production, open to the local network (`PORT`, `HOST` to override)
+- `npm test`, `npm run typecheck`, `npm run lint`: run all three after a change
+- One test file: `npm test -- shared/tests/engine.test.ts`
+- Add a dependency: `npm install <package> -w client` (or `server`, `shared`)
+
+Most scripts go through `scripts/run.mjs`, which fixes a Windows drive-letter problem that breaks Vitest. Don't call Vitest directly.
+
+## Architecture
+
+- Development runs two processes: Vite on `PORT` (3000) serves the client and proxies `/socket.io` to the game server on `PORT + 1` (3001).
+- Production runs one: the server serves `client/dist` and Socket.IO on the same port, so there is no CORS setup.
+- The client reloads by itself, but the server doesn't: restart `npm run dev` after changing `server` or `shared`. Don't add `--watch`; OneDrive touches files while syncing, which restarts the server and wipes every room.
+- There is no database or HTTP API. Rooms live in memory, so a restart ends all games.
+
+Where things are:
+
+- `shared/src/game`: pure rules, no network or UI. `engine.ts` (state machine), `cards.ts`, `scoring.ts`, `bot.ts`, `view.ts`, `types.ts`
+- `shared/src/protocol.ts`: Zod schemas, event types and error codes
+- `server/src/main.ts`: entry, static files in production. `app.module.ts` imports `rooms/rooms.module.ts`
+- `server/src/rooms`: `rooms.gateway.ts` (socket events), `rooms.service.ts` (all open rooms), `room.ts` (one room: seats, host, timers, bot turns, reconnects; plain class, no Nest), `zod.pipe.ts` (validates payloads), `ack.interceptor.ts` (turns return values and `RoomError`s into the `Result` the client gets)
+- `client/src`: `main.tsx` (entry, routes), `pages`, `components`, `lib/client.ts` (socket, `request`, `watchRoom`), `lib/stored.ts` (sessionStorage hook), `i18n/messages.ts` (all UI text)
+
+Move flow: component `send()` → `request()` → `RoomsGateway` (payload checked by `ZodPipe`) → `Room.act()` → `applyAction()` → `Room.changed()` → each player receives `room:state` with their own full `RoomView`. The client renders the latest view and doesn't decide what is legal.
+
+Phases: `trumpBidding` → `contractBidding` → `trickPlay` → `handOver` (next hand) or `gameOver`.
+
+## Rules to keep
+
+- Never send `GameState` to a client; it contains every hand. Always go through `viewFor()`. Player tokens are secret too.
+- `legalActions()` is the only definition of what is legal. The engine, UI and bots all use it, so don't repeat rule checks elsewhere.
+- Engine functions never mutate their input, and take randomness as an `rng` argument.
+- Every change to a `Room` must end in `changed()`, which picks the host, resets timers and broadcasts.
+- In Nest constructors always write `@Inject(Token)`, even for classes. tsx doesn't emit decorator type metadata, so injection by type alone gives `undefined`.
+- Gateway handlers return plain data or throw `RoomError`; they never call the acknowledgement themselves.
+- Bots choose from a `GameView`, never from the full state.
+- `createStored` uses sessionStorage, so each browser tab is a separate player. Two tabs are enough to test multiplayer.
+
+## Conventions
+
+- New UI text goes in both `en` and `he` in `messages.ts` (the types enforce it). Each `ErrorCode` needs a message as well.
+- Support RTL: use logical classes (`ms-`, `text-start`), and `dir="ltr"` for cards, the table, room codes and scores.
+- The app must work over plain HTTP on a local network, where `crypto.randomUUID` and `navigator.clipboard` are missing.
+- Cards are strings: suit letter plus rank 2-14, so `S14` is the ace of spades. Seats are 0-based and clockwise.
+- Import shared code as `@whist/shared/game/engine` or `@whist/shared/protocol`. In the client, `@/` means `client/src`.
+- The client should import only types from `protocol.ts`, so Zod stays out of the browser bundle.
+
+## Adding a socket event
+
+Add it to `Requests` (plus a schema if it has a payload) in `protocol.ts`, an `@On(...)` handler in `rooms.gateway.ts`, a method on `Room`, and a case in `server/tests/socket.test.ts`.

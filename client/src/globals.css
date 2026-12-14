@@ -1,0 +1,59 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/rubik';
+
+@theme {
+  --font-sans: 'Rubik Variable', system-ui, sans-serif;
+  --color-felt: #1c2541;
+  --color-felt-deep: #141b31;
+  --color-felt-light: #2c385e;
+  --color-line: #43507c;
+  --color-paper: #fbf7ee;
+  --color-muted: #b6bfdb;
+  --color-ink: #1a1f30;
+  --color-gold: #f3b843;
+  --color-suit-red: #c62f35;
+}
+
+@layer base {
+  body {
+    @apply min-h-dvh bg-felt font-sans text-paper antialiased;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-gold);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-line px-4 font-medium transition-colors;
+  }
+  .btn:hover:not(:disabled) {
+    @apply bg-felt-light;
+  }
+  .btn:disabled {
+    @apply opacity-40;
+  }
+  .btn-primary {
+    @apply border-gold bg-gold text-ink;
+  }
+  .btn-primary:hover:not(:disabled) {
+    @apply bg-paper;
+  }
+  .btn[aria-pressed='true'] {
+    @apply border-gold bg-felt-light text-gold;
+  }
+  .field {
+    @apply min-h-11 w-full rounded-lg border border-line bg-felt-deep px-3 text-paper;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

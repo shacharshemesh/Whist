@@ -1,0 +1,174 @@
+import { randomBytes } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { io as connect, type Socket } from 'socket.io-client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { chooseBotAction } from '@whist/shared/game/bot';
+import { AppModule } from '../src/app.module';
+import { TIMINGS } from '../src/rooms/rooms.service';
+import type { Requests, Result, RoomView } from '@whist/shared/protocol';
+
+const timings = { botMove: 0, trickPause: 0, handPause: 5, grace: 60, lobbyGrace: 60, emptyRoom: 1000 };
+let app: INestApplication;
+let url: string;
+let clients: Client[] = [];
+
+beforeEach(async () => {
+  const module = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(TIMINGS)
+    .useValue(timings)
+    .compile();
+  app = module.createNestApplication();
+  await app.listen(0, '127.0.0.1');
+  url = await app.getUrl();
+});
+
+afterEach(async () => {
+  clients.forEach((c) => c.socket.disconnect());
+  clients = [];
+  await app.close();
+});
+
+class Client {
+  socket: Socket;
+  states: RoomView[] = [];
+  constructor(
+    readonly name: string,
+    readonly token = randomBytes(32).toString('hex'),
+  ) {
+    this.socket = connect(url, { auth: { token }, transports: ['websocket'], forceNew: true });
+    this.socket.on('room:state', (state: RoomView) => this.states.push(state));
+    clients.push(this);
+  }
+  get room() {
+    return this.states.at(-1)!;
+  }
+  send<E extends keyof Requests>(event: E, payload: unknown = null): Promise<Result<Requests[E][1]>> {
+    return this.socket.emitWithAck(event, payload);
+  }
+  async create(playerCount = 4) {
+    const result = await this.send('room:create', { nickname: this.name, playerCount });
+    if (!result.ok) throw new Error(result.error);
+    return result.data.code;
+  }
+  join(code: string) {
+    return this.send('room:join', { nickname: this.name, code });
+  }
+  /** Plays this client's turns with the bot's choices. */
+  autoplay() {
+    const move = (room: RoomView) => {
+      if (room.game?.legal) void this.send('game:action', chooseBotAction(room.game));
+    };
+    this.socket.on('room:state', move);
+    if (this.states.length) move(this.room);
+  }
+}
+
+const waitFor = (check: () => boolean) =>
+  vi.waitFor(() => expect(check()).toBe(true), { timeout: 20_000, interval: 5 });
+
+it.each([3, 4])('two humans and bots finish a %i-player game without seeing other hands', async (players) => {
+  const [a, b] = [new Client('Dana'), new Client('Omer')];
+  const code = await a.create(players);
+  expect(await b.join(code.toLowerCase())).toMatchObject({ ok: true });
+  expect(await b.send('room:start')).toEqual({ ok: false, error: 'notHost' });
+  expect(await a.send('room:start')).toMatchObject({ ok: true });
+  a.autoplay();
+  b.autoplay();
+  await waitFor(() => a.room.game?.phase === 'gameOver' && b.room.game?.phase === 'gameOver');
+
+  for (const { game } of [...a.states, ...b.states]) {
+    if (!game) continue;
+    // Every card in the payload must be the player's own or already on the table.
+    const known = new Set([...game.hand, ...game.trick.map((p) => p.card), ...(game.lastTrick?.cards ?? []).map((p) => p.card)]);
+    for (const card of JSON.stringify(game).match(/"[CDHS]\d+"/g) ?? []) {
+      expect(known).toContain(JSON.parse(card));
+    }
+  }
+  for (const state of a.states) {
+    const json = JSON.stringify(state);
+    expect(json).not.toContain(a.token);
+    expect(json).not.toContain(b.token);
+  }
+
+  expect(a.room.game!.history).toHaveLength(players);
+  expect(b.room.game!.scores).toEqual(a.room.game!.scores);
+
+  expect(await a.send('room:lobby')).toMatchObject({ ok: true });
+  await waitFor(() => b.room.status === 'lobby' && b.room.seats.length === 2);
+  await a.send('room:start');
+  await waitFor(() => b.room.game?.handNumber === 1);
+  expect(a.states.find((s, i) => s.game && a.states[i - 1]?.status === 'lobby')!.game!.scores).toEqual(Array(players).fill(0));
+});
+
+it('rejects illegal, out of turn and malformed messages', async () => {
+  const [a, b] = [new Client('Dana'), new Client('Omer')];
+  const code = await a.create();
+  await b.join(code);
+  await a.send('room:start');
+  await waitFor(() => !!a.room.game?.legal || !!b.room.game?.legal);
+  const [active, waiting] = a.room.game?.legal ? [a, b] : [b, a];
+  const illegal = { ok: false, error: 'illegalAction' };
+  const invalid = { ok: false, error: 'invalid' };
+  expect(await waiting.send('game:action', { type: 'pass' })).toEqual(illegal);
+  expect(await active.send('game:action', { type: 'bidTrump', count: 2, suit: 'S' })).toEqual(illegal);
+  expect(await active.send('game:action', { type: 'play', card: active.room.game!.hand[0] })).toEqual(illegal);
+  expect(await active.send('game:action', { type: 'play', card: 'X99' })).toEqual(invalid);
+  expect(await active.send('game:action', null)).toEqual(invalid);
+  expect(await active.send('game:action', { type: 'pass' })).toMatchObject({ ok: true });
+  expect(await new Client('Late').join(code)).toEqual({ ok: false, error: 'gameInProgress' });
+  expect(await new Client('Lost').join('ZZZZZ')).toEqual({ ok: false, error: 'roomNotFound' });
+});
+
+it('hands a disconnected seat to a bot and gives it back on return', async () => {
+  const [a, b] = [new Client('Dana'), new Client('Omer')];
+  const code = await a.create();
+  await b.join(code);
+  await a.send('room:start');
+  a.socket.disconnect();
+  await waitFor(() => b.room.seats[0].botControlled);
+  expect(b.room.seats[1].isHost).toBe(true);
+
+  const back = new Client('Dana', a.token);
+  expect(await back.join(code)).toMatchObject({ ok: true });
+  await waitFor(() => !!back.room);
+  expect(back.room.yourSeat).toBe(0);
+  expect(back.room.seats[0]).toMatchObject({ connected: true, botControlled: false });
+});
+
+it('keeps the host and the hand through a quick refresh', async () => {
+  const a = new Client('Dana');
+  const code = await a.create();
+  await a.send('room:start');
+  await waitFor(() => !!a.room.game?.legal);
+  const { hand } = a.room.game!;
+  a.socket.disconnect();
+  const back = new Client('Dana', a.token);
+  await back.join(code);
+  await waitFor(() => !!back.room);
+  expect(back.room.game!.hand).toEqual(hand);
+  expect(back.room.seats[0].isHost).toBe(true);
+});
+
+it('enforces lobby limits and closes rooms everyone left', async () => {
+  const people = ['A', 'B', 'C', 'D'].map((name) => new Client(name));
+  const code = await people[0].create();
+  for (const p of people.slice(1)) expect(await p.join(code)).toMatchObject({ ok: true });
+  expect(await new Client('E').join(code)).toEqual({ ok: false, error: 'roomFull' });
+  const settings = (playerCount: number, totalHands: number) =>
+    people[0].send('room:settings', { playerCount, totalHands });
+  expect(await settings(3, 3)).toEqual({ ok: false, error: 'tooManyPlayers' });
+  expect(await settings(4, 5)).toEqual({ ok: false, error: 'invalid' });
+  expect(await settings(4, 8)).toMatchObject({ ok: true });
+  await people[0].send('room:start');
+  for (const p of people) expect(await p.send('room:leave')).toMatchObject({ ok: true });
+  expect(await people[0].join(code)).toEqual({ ok: false, error: 'roomNotFound' });
+});
+
+it('refuses bad tokens, and game events outside a room', async () => {
+  const stranger = new Client('Eve', 'not-a-token');
+  const error = await new Promise<Error>((resolve) => stranger.socket.once('connect_error', resolve));
+  expect(error.message).toBe('invalid');
+  const a = new Client('Dana');
+  expect(await a.send('game:next')).toEqual({ ok: false, error: 'notInRoom' });
+});
