@@ -1,7 +1,7 @@
-import type { CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 import type { Send } from '@/lib/client';
 import { TRICKS } from '@whist/shared/game/cards';
-import type { GameView } from '@whist/shared/game/types';
+import type { Card, GameView } from '@whist/shared/game/types';
 import { useLanguage } from '@/i18n';
 import { useTurnAlert } from '@/lib/turnAlert';
 import type { RoomView, SeatView } from '@whist/shared/protocol';
@@ -34,6 +34,13 @@ const TRICK_AREA: Record<Side, string> = {
   top: 'col-start-2 row-start-1',
   right: 'col-start-3 row-start-2',
 };
+/** Roughly where each player sits, seen from the middle of the trick: played cards come from there. */
+const OFFSET: Record<Side, [x: string, y: string]> = {
+  bottom: ['0rem', '10rem'],
+  left: ['-8rem', '0rem'],
+  top: ['0rem', '-7rem'],
+  right: ['8rem', '0rem'],
+};
 
 export function Table({ room, game, busy, send, onLeave }: Props) {
   const { t } = useLanguage();
@@ -48,6 +55,8 @@ export function Table({ room, game, busy, send, onLeave }: Props) {
   const allBid = game.contracts.every((c) => c !== null);
   const finished = game.phase === 'handOver' || game.phase === 'gameOver';
   const playable = legal?.kind === 'play' && !busy ? legal.cards : [];
+  // The card just tapped lifts while the move is on its way. The new state then moves it to the trick.
+  const [picked, setPicked] = useState<Card | null>(null);
   // Only a fresh deal animates, not a hand that is already being played when the page loads.
   const dealing = game.phase === 'trumpBidding';
 
@@ -119,9 +128,18 @@ export function Table({ room, game, busy, send, onLeave }: Props) {
               <div key={card} className="w-full sm:max-w-20" style={{ '--deal-index': i } as CSSProperties}>
                 <PlayingCard
                   card={card}
-                  className={`w-full ${dealing ? 'animate-deal' : ''}`}
+                  className={`w-full ${dealing ? 'animate-deal' : ''} ${
+                    busy && picked === card ? '-translate-y-4 ring-2 ring-gold' : ''
+                  }`}
                   dimmed={legal?.kind === 'play' && !legal.cards.includes(card)}
-                  onPlay={playable.includes(card) ? () => void send('game:action', { type: 'play', card }) : undefined}
+                  onPlay={
+                    playable.includes(card)
+                      ? () => {
+                          setPicked(card);
+                          void send('game:action', { type: 'play', card });
+                        }
+                      : undefined
+                  }
                 />
               </div>
             ))}
@@ -201,14 +219,15 @@ function Trick({ game, names, sideOf }: { game: GameView; names: string[]; sideO
   return (
     <div>
       <div className="mx-auto grid max-w-60 grid-cols-3 grid-rows-3 place-items-center">
-        {cards.map(({ seat, card }) => (
-          <PlayingCard
-            key={card}
-            card={card}
-            dimmed={!!previous && previous.winner !== seat}
-            className={`w-12 sm:w-16 ${TRICK_AREA[sideOf(seat)]}`}
-          />
-        ))}
+        {cards.map(({ seat, card }) => {
+          const [fromX, fromY] = OFFSET[sideOf(seat)];
+          const motion = { '--from-x': fromX, '--from-y': fromY } as CSSProperties;
+          return (
+            <div key={card} style={motion} className={TRICK_AREA[sideOf(seat)]}>
+              <PlayingCard card={card} dimmed={!!previous && previous.winner !== seat} className="animate-play w-12 sm:w-16" />
+            </div>
+          );
+        })}
       </div>
       <p dir={dir} className="mt-2 min-h-6 text-center text-sm">
         {previous && t.wonTrick(names[previous.winner])}
