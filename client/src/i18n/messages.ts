@@ -76,6 +76,8 @@ const en = {
   playAsGuest: 'Play as a guest',
   playingAs: 'Playing as',
   orSignIn: 'Or sign in, to play under your account',
+  or: 'or',
+  googleUnavailable: 'Google sign-in couldn\'t load. Use your email instead.',
   errors: {
     invalid: 'Check the details and try again.',
     roomNotFound: 'This room doesn\'t exist or has closed.',
@@ -91,6 +93,7 @@ const en = {
     emailTaken: 'An account with this email already exists. Sign in instead.',
     badCredentials: 'Wrong email or password.',
     tooManyAttempts: 'Too many attempts. Try again in a few minutes.',
+    googleFailed: 'Google sign-in didn\'t work. Try again.',
   } satisfies Record<RequestError, string>,
   suits: { C: 'Clubs', D: 'Diamonds', H: 'Hearts', S: 'Spades' },
 };
@@ -173,6 +176,8 @@ const he: Messages = {
   playAsGuest: 'משחק כאורח',
   playingAs: 'משחקים בתור',
   orSignIn: 'או התחברות, כדי לשחק עם החשבון',
+  or: 'או',
+  googleUnavailable: 'לא ניתן לטעון את ההתחברות עם Google. אפשר להתחבר עם אימייל.',
   errors: {
     invalid: 'כדאי לבדוק את הפרטים ולנסות שוב.',
     roomNotFound: 'החדר לא קיים או שנסגר.',
@@ -188,6 +193,7 @@ const he: Messages = {
     emailTaken: 'כבר קיים חשבון עם האימייל הזה. אפשר להתחבר אליו.',
     badCredentials: 'האימייל או הסיסמה שגויים.',
     tooManyAttempts: 'יותר מדי ניסיונות. אפשר לנסות שוב בעוד כמה דקות.',
+    googleFailed: 'ההתחברות עם Google לא הצליחה. אפשר לנסות שוב.',
   },
   suits: { C: 'תלתן', D: 'יהלום', H: 'לב', S: 'עלה' },
 };

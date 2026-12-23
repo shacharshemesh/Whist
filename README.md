@@ -56,6 +56,7 @@ The workspace uses [Nx](https://nx.dev): each command runs a target in every pro
 | `DB_USER`, `DB_PASSWORD` | `postgres`, none |
 | `DB_NAME` | `whist` |
 | `DB_TEST_NAME` | `whist_test`, used only by the tests |
+| `GOOGLE_CLIENT_ID` | None, which hides Google sign-in |
 
 They can be set in the environment or in `.env` in the project root.
 
@@ -65,4 +66,10 @@ They can be set in the environment or in `.env` in the project root.
 - `server`: rooms and sockets, built with NestJS. The server checks every move and sends each player only their own cards. Rooms are saved to PostgreSQL with TypeORM.
 - `shared`: the rules as pure functions, the bots, and the messages the client and server exchange.
 
-Players can create an account with an email and password, or play as a guest with a nickname, which the browser remembers. Signed in, a player keeps their seat from any tab or device. Every room and game is saved to the database, so restarting the server doesn't end running games: players return to their seats when their pages reconnect.
+Players can create an account with an email and password or with Google, or play as a guest with a nickname, which the browser remembers. Signed in, a player keeps their seat from any tab or device.
+
+## Google sign-in
+
+Optional. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials), create an OAuth client ID of type "Web application", add the game's address under "Authorized JavaScript origins" (for example `http://localhost:3000`), and put the client ID in `GOOGLE_CLIENT_ID` in `.env`. Restart the server; the sign-in page then shows a Google button.
+
+Google accepts plain `http` only for `localhost`. Players who open the game by this computer's network address (`http://192.168.…`) don't get the Google button working and sign in with email instead, unless the game is served over `https` under a name added to the origins. Every room and game is saved to the database, so restarting the server doesn't end running games: players return to their seats when their pages reconnect.

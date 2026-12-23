@@ -6,6 +6,7 @@ import { ClientError } from '../common/client-error';
 import { GATEWAY_OPTIONS, On, type Client, type Payload } from '../common/socket';
 import { ZodPipe } from '../common/zod.pipe';
 import { AttemptLimiter } from './attempts';
+import { GOOGLE_VERIFIER, type GoogleVerifier } from './google';
 import { UsersService, type SignedInUser } from './users.service';
 
 /** Creating accounts, signing in and out. The socket stays signed in until it disconnects or signs out. */
@@ -17,11 +18,14 @@ export class AuthGateway {
   /** Per address, to slow down mass sign-ups: 10 new accounts an hour. */
   private registrations = new AttemptLimiter(10, 60 * 60_000);
 
-  constructor(@Inject(UsersService) private users: UsersService) {}
+  constructor(
+    @Inject(UsersService) private users: UsersService,
+    @Inject(GOOGLE_VERIFIER) private google: GoogleVerifier,
+  ) {}
 
   @On('auth:session')
   async session(@ConnectedSocket() client: Client): Promise<AuthState> {
-    return { user: client.data.user && (await this.users.view(client.data.user)) };
+    return { user: client.data.user && (await this.users.view(client.data.user)), googleClientId: this.google.clientId };
   }
 
   @On('auth:register')
@@ -40,6 +44,17 @@ export class AuthGateway {
       if (error instanceof ClientError) this.failedLogins.record(client.handshake.address);
       throw error;
     }
+  }
+
+  @On('auth:google')
+  async signInWithGoogle(@ConnectedSocket() client: Client, @MessageBody(new ZodPipe(schemas.google)) body: Payload<'google'>) {
+    this.limit(client, this.failedLogins);
+    const profile = await this.google.verify(body.credential);
+    if (!profile) {
+      this.failedLogins.record(client.handshake.address);
+      throw new ClientError('googleFailed');
+    }
+    return this.signIn(client, await this.users.signInWithGoogle(profile));
   }
 
   @On('auth:logout')

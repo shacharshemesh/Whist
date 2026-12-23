@@ -8,8 +8,19 @@ import { chooseBotAction } from '@whist/shared/game/bot';
 import { AppModule } from '../src/app.module';
 import { DATABASE_OPTIONS } from '../src/database/database.module';
 import { TIMINGS } from '../src/rooms/rooms.service';
+import { GOOGLE_VERIFIER, type GoogleVerifier } from '../src/users/google';
 import type { Requests, Result, RoomView } from '@whist/shared/protocol';
 import { openTestDatabase, testDatabaseOptions } from './database';
+
+/** Stands in for Google: a credential "google:<id>:<email>:<verified>" is genuine, anything else isn't. */
+const fakeGoogle: GoogleVerifier = {
+  clientId: 'test-client-id',
+  async verify(credential) {
+    const [kind, googleId, email, verified] = credential.split(':');
+    if (kind !== 'google') return null;
+    return { googleId, email, emailVerified: verified === 'yes', name: 'Gal from Google' };
+  },
+};
 
 const timings = { botMove: 0, trickPause: 0, handPause: 5, grace: 60, lobbyGrace: 60, emptyRoom: 1000 };
 let app: INestApplication;
@@ -24,6 +35,8 @@ async function startServer() {
     .useValue(timings)
     .overrideProvider(DATABASE_OPTIONS)
     .useValue(testDatabaseOptions)
+    .overrideProvider(GOOGLE_VERIFIER)
+    .useValue(fakeGoogle)
     .compile();
   app = module.createNestApplication();
   await app.listen(0, '127.0.0.1');
@@ -240,7 +253,7 @@ describe('accounts', () => {
 
   it('creates an account, stays signed in with the session, and signs out', async () => {
     const guest = new Client('Guest');
-    expect(await guest.send('auth:session')).toEqual({ ok: true, data: { user: null } });
+    expect(await guest.send('auth:session')).toEqual({ ok: true, data: { user: null, googleClientId: 'test-client-id' } });
 
     const { session, user } = await register();
     expect(user).toEqual({ name: 'Dana', email: 'dana@example.com' });
@@ -252,9 +265,9 @@ describe('accounts', () => {
     const later = new Client('Dana', undefined, session);
     expect(await later.send('auth:session')).toMatchObject({ ok: true, data: { user: { name: 'Dana' } } });
     expect(await later.send('auth:logout')).toMatchObject({ ok: true });
-    expect(await later.send('auth:session')).toEqual({ ok: true, data: { user: null } });
+    expect(await later.send('auth:session')).toMatchObject({ ok: true, data: { user: null } });
     const after = new Client('Dana', undefined, session);
-    expect(await after.send('auth:session')).toEqual({ ok: true, data: { user: null } });
+    expect(await after.send('auth:session')).toMatchObject({ ok: true, data: { user: null } });
   });
 
   it('signs in with the right password only, and refuses a second account for an email', async () => {
@@ -275,6 +288,29 @@ describe('accounts', () => {
       expect(await guesser.send('auth:login', { email: dana.email, password: `guess ${i}` })).toEqual({ ok: false, error: 'badCredentials' });
     }
     expect(await guesser.send('auth:login', { email: dana.email, password: dana.password })).toEqual({ ok: false, error: 'tooManyAttempts' });
+  });
+
+  it('signs in with Google, and links an account only through an email Google has verified', async () => {
+    const google = (credential: string) => new Client('Gal').send('auth:google', { credential });
+    expect(await google('forged')).toEqual({ ok: false, error: 'googleFailed' });
+
+    const first = await google('google:111:gal@example.com:yes');
+    expect(first).toMatchObject({ ok: true, data: { user: { name: 'Gal from Google', email: 'gal@example.com' } } });
+    expect(await google('google:111:gal@example.com:yes')).toMatchObject({ ok: true });
+    expect(await db.query('SELECT * FROM users')).toHaveLength(1);
+    // A Google account has no password to sign in with.
+    expect(await new Client('Gal').send('auth:login', { email: 'gal@example.com', password: 'anything' })).toEqual({ ok: false, error: 'badCredentials' });
+
+    // Same verified email as a password account: the same account, now also signed in with Google.
+    await register();
+    const linked = await google('google:222:dana@example.com:yes');
+    expect(linked).toMatchObject({ ok: true, data: { user: { name: 'Dana', email: 'dana@example.com' } } });
+    expect(await db.query("SELECT * FROM users WHERE google_id = '222'")).toHaveLength(1);
+
+    // An email Google hasn't verified proves nothing, so it gets a separate account without it.
+    const unverified = await google('google:333:dana@example.com:no');
+    expect(unverified).toMatchObject({ ok: true, data: { user: { name: 'Gal from Google', email: null } } });
+    expect(await db.query('SELECT * FROM users')).toHaveLength(3);
   });
 
   it("plays under the account's name, and the seat follows the account to another tab", async () => {
