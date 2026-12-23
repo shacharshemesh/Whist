@@ -2,6 +2,7 @@ import type { Send } from '@/lib/client';
 import { TRICKS } from '@whist/shared/game/cards';
 import type { GameView } from '@whist/shared/game/types';
 import { useLanguage } from '@/i18n';
+import { useTurnAlert } from '@/lib/turnAlert';
 import type { RoomView, SeatView } from '@whist/shared/protocol';
 import { ContractPanel, TrumpPanel } from './BidPanels';
 import { PlayingCard, SuitChip } from './Card';
@@ -35,6 +36,7 @@ const TRICK_AREA: Record<Side, string> = {
 export function Table({ room, game, busy, send, onLeave }: Props) {
   const { t } = useLanguage();
   const { seat: me, legal } = game;
+  useTurnAlert(legal !== null, t.yourTurn);
   const names = room.seats.map((seat, i) => seat.nickname ?? `${t.bot} ${i + 1}`);
   const sideOf = (seat: number) =>
     SIDES[game.playerCount][(seat - me + game.playerCount) % game.playerCount];
