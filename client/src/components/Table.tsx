@@ -216,14 +216,17 @@ function Trick({ game, names, sideOf }: { game: GameView; names: string[]; sideO
   const { t, dir } = useLanguage();
   const previous = game.trick.length ? null : game.lastTrick;
   const cards = previous?.cards ?? game.trick;
+  const [toX, toY] = previous ? OFFSET[sideOf(previous.winner)] : ['0rem', '0rem'];
   return (
     <div>
       <div className="mx-auto grid max-w-60 grid-cols-3 grid-rows-3 place-items-center">
         {cards.map(({ seat, card }) => {
           const [fromX, fromY] = OFFSET[sideOf(seat)];
-          const motion = { '--from-x': fromX, '--from-y': fromY } as CSSProperties;
+          const motion = { '--from-x': fromX, '--from-y': fromY, '--to-x': toX, '--to-y': toY } as CSSProperties;
+          // Each card keeps its element when the trick ends, so its flight in isn't restarted.
+          // The outer element sweeps the finished trick to the winner.
           return (
-            <div key={card} style={motion} className={TRICK_AREA[sideOf(seat)]}>
+            <div key={card} style={motion} className={`${TRICK_AREA[sideOf(seat)]} ${previous ? 'animate-collect' : ''}`}>
               <PlayingCard card={card} dimmed={!!previous && previous.winner !== seat} className="animate-play w-12 sm:w-16" />
             </div>
           );
