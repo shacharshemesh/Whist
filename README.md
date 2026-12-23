@@ -36,6 +36,8 @@ Open the game through this computer's network address (for example `http://192.1
 | `npm run typecheck` | Type check |
 | `npm run lint` | Lint |
 
+The workspace uses [Nx](https://nx.dev): each command runs a target in every project (`client`, `server`, `shared`), and results are cached, so unchanged projects are skipped. Run one project with `npx nx <target> <project>`, for example `npx nx test server`.
+
 ## Settings
 
 | Variable | Default |

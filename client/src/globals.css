@@ -51,6 +51,44 @@
   }
 }
 
+/*
+ * Card motion. Table.tsx sets the directions as custom properties: --from-x/--from-y for where a played
+ * card comes from, --to-x/--to-y for where a finished trick goes, and --deal-index to stagger the deal.
+ * The keyframes animate transform, so they combine with the translate utilities used for hover.
+ */
+@keyframes card-deal {
+  from {
+    opacity: 0;
+    transform: translateY(-40vh) scale(0.5) rotate(-15deg);
+  }
+}
+@keyframes card-play {
+  from {
+    opacity: 0;
+    transform: translate(var(--from-x, 0), var(--from-y, 0)) scale(0.85);
+  }
+}
+@keyframes trick-collect {
+  to {
+    opacity: 0;
+    transform: translate(var(--to-x, 0), var(--to-y, 0)) scale(0.4);
+  }
+}
+
+@layer components {
+  .animate-deal {
+    animation: card-deal 420ms cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+    animation-delay: calc(var(--deal-index, 0) * 60ms);
+  }
+  .animate-play {
+    animation: card-play 320ms cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+  }
+  /* The finished trick stays readable for a second, then sweeps to the winner and stays hidden. */
+  .animate-collect {
+    animation: trick-collect 450ms ease-in 1000ms forwards;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

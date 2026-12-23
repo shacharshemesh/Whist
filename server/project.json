@@ -1,0 +1,20 @@
+{
+  "$schema": "../node_modules/nx/schemas/project-schema.json",
+  "name": "server",
+  "projectType": "application",
+  "sourceRoot": "server/src",
+  "targets": {
+    "dev": {
+      "continuous": true,
+      "command": "node scripts/run.mjs node_modules/tsx/dist/cli.mjs --tsconfig server/tsconfig.json server/src/main.ts"
+    },
+    "start": {
+      "continuous": true,
+      "dependsOn": [{ "projects": ["client"], "target": "build" }],
+      "command": "node scripts/run.mjs node_modules/tsx/dist/cli.mjs --tsconfig server/tsconfig.json server/src/main.ts --prod"
+    },
+    "typecheck": { "command": "tsc -p server" },
+    "test": { "command": "node scripts/run.mjs node_modules/vitest/vitest.mjs run server/tests" },
+    "lint": { "command": "eslint server" }
+  }
+}

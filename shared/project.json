@@ -1,0 +1,11 @@
+{
+  "$schema": "../node_modules/nx/schemas/project-schema.json",
+  "name": "shared",
+  "projectType": "library",
+  "sourceRoot": "shared/src",
+  "targets": {
+    "typecheck": { "command": "tsc -p shared" },
+    "test": { "command": "node scripts/run.mjs node_modules/vitest/vitest.mjs run shared/tests" },
+    "lint": { "command": "eslint shared" }
+  }
+}

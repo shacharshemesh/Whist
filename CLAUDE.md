@@ -1,6 +1,6 @@
 # Whist
 
-Online multiplayer whist for 3 or 4 players, in English and Hebrew. Bots fill empty seats. Node 24+, TypeScript, npm workspaces:
+Online multiplayer whist for 3 or 4 players, in English and Hebrew. Bots fill empty seats. Node 24+, TypeScript, an Nx monorepo on npm workspaces:
 
 - `client` (`@whist/client`): browser app. Vite, React 19, React Router, Tailwind 4, socket.io-client
 - `server` (`@whist/server`): game server. NestJS 12 with a Socket.IO gateway, Zod, run with tsx (no build step)
@@ -15,10 +15,11 @@ Run from the root:
 - `npm run dev`: client and server together, http://localhost:3000, this computer only. `dev:client` and `dev:server` run one of them
 - `npm run build && npm start`: production, open to the local network (`PORT`, `HOST` to override)
 - `npm test`, `npm run typecheck`, `npm run lint`: run all three after a change
-- One test file: `npm test -- shared/tests/engine.test.ts`
+- One test file: `npm run test:file -- shared/tests/engine.test.ts`
+- One project: `npx nx test server` (or `typecheck`, `lint`; projects are `client`, `server`, `shared`)
 - Add a dependency: `npm install <package> -w client` (or `server`, `shared`)
 
-Most scripts go through `scripts/run.mjs`, which fixes a Windows drive-letter problem that breaks Vitest. Don't call Vitest directly.
+The root scripts call Nx. Each project's targets are in its `project.json` (`dev`, `build`, `start`, `test`, `typecheck`, `lint`), and `nx.json` sets which are cached. Nx caches `build`, `test`, `typecheck` and `lint`, so an unchanged project is skipped; add `--skip-nx-cache` to force a run. `start` builds the client first. The targets start their tools through `scripts/run.mjs`, which fixes a Windows drive-letter problem that breaks Vitest. Don't call Vitest directly.
 
 ## Architecture
 
@@ -48,7 +49,7 @@ Phases: `trumpBidding` → `contractBidding` → `trickPlay` → `handOver` (nex
 - In Nest constructors always write `@Inject(Token)`, even for classes. tsx doesn't emit decorator type metadata, so injection by type alone gives `undefined`.
 - Gateway handlers return plain data or throw `RoomError`; they never call the acknowledgement themselves.
 - Bots choose from a `GameView`, never from the full state.
-- `createStored` uses sessionStorage, so each browser tab is a separate player. Two tabs are enough to test multiplayer.
+- `createStored` uses sessionStorage, so each browser tab is a separate player. Two tabs are enough to test multiplayer. With `remember` (only the nickname) it also writes localStorage, so a new tab starts with the last nickname; never use it for the token.
 
 ## Conventions
 
