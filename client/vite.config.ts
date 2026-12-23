@@ -12,7 +12,7 @@ export default defineConfig({
     host: 'localhost',
     port,
     strictPort: true,
-    // In development the game server listens one port up (see server/src/index.ts).
+    // In development the game server listens one port up (see server/src/main.ts).
     proxy: { '/socket.io': { target: `http://localhost:${port + 1}`, ws: true } },
   },
 });
