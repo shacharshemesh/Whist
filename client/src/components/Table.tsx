@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import type { Send } from '@/lib/client';
 import { TRICKS } from '@whist/shared/game/cards';
 import type { GameView } from '@whist/shared/game/types';
@@ -47,6 +48,8 @@ export function Table({ room, game, busy, send, onLeave }: Props) {
   const allBid = game.contracts.every((c) => c !== null);
   const finished = game.phase === 'handOver' || game.phase === 'gameOver';
   const playable = legal?.kind === 'play' && !busy ? legal.cards : [];
+  // Only a fresh deal animates, not a hand that is already being played when the page loads.
+  const dealing = game.phase === 'trumpBidding';
 
   const status = !legal ? t.turnOf(names[game.turn]) : legal.kind === 'play' ? `${t.yourTurn}: ${t.playCard}` : t.yourTurn;
 
@@ -112,14 +115,15 @@ export function Table({ room, game, busy, send, onLeave }: Props) {
             </p>
           </div>
           <div dir="ltr" className="grid grid-cols-7 gap-1.5 sm:flex sm:justify-center">
-            {game.hand.map((card) => (
-              <PlayingCard
-                key={card}
-                card={card}
-                className="w-full sm:max-w-20"
-                dimmed={legal?.kind === 'play' && !legal.cards.includes(card)}
-                onPlay={playable.includes(card) ? () => void send('game:action', { type: 'play', card }) : undefined}
-              />
+            {game.hand.map((card, i) => (
+              <div key={card} className="w-full sm:max-w-20" style={{ '--deal-index': i } as CSSProperties}>
+                <PlayingCard
+                  card={card}
+                  className={`w-full ${dealing ? 'animate-deal' : ''}`}
+                  dimmed={legal?.kind === 'play' && !legal.cards.includes(card)}
+                  onPlay={playable.includes(card) ? () => void send('game:action', { type: 'play', card }) : undefined}
+                />
+              </div>
             ))}
           </div>
         </>
