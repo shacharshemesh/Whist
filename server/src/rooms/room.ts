@@ -64,6 +64,8 @@ export interface RoomRecord {
 export interface RoomDeps {
   timings: Timings;
   send: (connectionId: string, view: RoomView) => void;
+  /** Called with the room's new state after every change. */
+  save: (record: RoomRecord) => void;
 }
 
 const rng = () => randomInt(2 ** 32) / 2 ** 32;
@@ -75,6 +77,7 @@ export class Room {
   private game: GameState | null = null;
   private turnTimer?: NodeJS.Timeout;
   private emptyTimer?: NodeJS.Timeout;
+  private ended = false;
 
   constructor(
     readonly code: string,
@@ -83,6 +86,49 @@ export class Room {
     private onClosed: () => void,
   ) {
     this.totalHands = playerCount;
+  }
+
+  /** A room saved before the server restarted. Nobody is connected yet; each player gets the usual time to come back. */
+  static restore(record: RoomRecord, deps: RoomDeps, onClosed: () => void): Room {
+    const room = new Room(record.code, record.playerCount, deps, onClosed);
+    room.totalHands = record.totalHands;
+    room.hostId = record.hostId;
+    room.game = record.game;
+    room.seats = record.seats.map((seat) =>
+      seat.kind === 'bot'
+        ? 'bot'
+        : {
+            playerId: seat.playerId,
+            nickname: seat.nickname,
+            botControlled: seat.botControlled,
+            left: seat.left,
+            connections: new Set<string>(),
+          },
+    );
+    for (const human of room.humans()) if (!human.left && !human.botControlled) room.startGrace(human);
+    room.changed();
+    return room;
+  }
+
+  toRecord(): RoomRecord {
+    return {
+      code: this.code,
+      playerCount: this.playerCount,
+      totalHands: this.totalHands,
+      hostId: this.hostId,
+      seats: this.seats.map((seat) =>
+        seat === 'bot'
+          ? { kind: 'bot' }
+          : {
+              kind: 'human',
+              playerId: seat.playerId,
+              nickname: seat.nickname,
+              botControlled: seat.botControlled,
+              left: seat.left,
+            },
+      ),
+      game: this.game,
+    };
   }
 
   join(playerId: string, nickname: string, connectionId: string) {
@@ -165,11 +211,22 @@ export class Room {
     this.setGame(startNextHand(this.game, rng));
   }
 
+  /** The room has ended: stop its timers and remove it. */
   close() {
+    this.suspend();
+    this.ended = true;
+    this.onClosed();
+  }
+
+  get closed() {
+    return this.ended;
+  }
+
+  /** The server is stopping: stop the timers but keep the room, so it carries on after a restart. */
+  suspend() {
     clearTimeout(this.turnTimer);
     clearTimeout(this.emptyTimer);
     for (const human of this.humans()) clearTimeout(human.graceTimer);
-    this.onClosed();
   }
 
   private setGame(game: GameState) {
@@ -190,7 +247,7 @@ export class Room {
     this.changed();
   }
 
-  /** Every state change ends here: pick a host, reschedule timers and tell everyone. */
+  /** Every state change ends here: pick a host, reschedule timers, save and tell everyone. */
   private changed() {
     const humans = this.humans();
     const connected = humans.filter((human) => human.connections.size);
@@ -199,14 +256,16 @@ export class Room {
     clearTimeout(this.turnTimer);
     if (!connected.length) {
       // Nobody is watching, so the game waits. Close at once if nobody is expected back.
-      if (humans.every((human) => human.left)) this.close();
-      else this.emptyTimer = setTimeout(() => this.close(), this.deps.timings.emptyRoom);
+      if (humans.every((human) => human.left)) return this.close();
+      this.deps.save(this.toRecord());
+      this.emptyTimer = setTimeout(() => this.close(), this.deps.timings.emptyRoom);
       return;
     }
 
     // A host who only refreshed the page keeps the role during the grace period.
     const host = humans.find((human) => human.playerId === this.hostId);
     if (!host || host.botControlled) this.hostId = connected[0].playerId;
+    this.deps.save(this.toRecord());
 
     this.scheduleTurn();
     for (const human of connected) {

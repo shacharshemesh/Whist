@@ -2,25 +2,44 @@ import { randomBytes } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { io as connect, type Socket } from 'socket.io-client';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { DataSource } from 'typeorm';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { chooseBotAction } from '@whist/shared/game/bot';
 import { AppModule } from '../src/app.module';
+import { DATABASE_OPTIONS } from '../src/rooms/room.store';
 import { TIMINGS } from '../src/rooms/rooms.service';
 import type { Requests, Result, RoomView } from '@whist/shared/protocol';
+import { openTestDatabase, testDatabaseOptions } from './database';
 
 const timings = { botMove: 0, trickPause: 0, handPause: 5, grace: 60, lobbyGrace: 60, emptyRoom: 1000 };
 let app: INestApplication;
 let url: string;
 let clients: Client[] = [];
+/** The test database, to check what the server saved. */
+let db: DataSource;
 
-beforeEach(async () => {
+async function startServer() {
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(TIMINGS)
     .useValue(timings)
+    .overrideProvider(DATABASE_OPTIONS)
+    .useValue(testDatabaseOptions)
     .compile();
   app = module.createNestApplication();
   await app.listen(0, '127.0.0.1');
   url = await app.getUrl();
+}
+
+beforeAll(async () => {
+  db = await openTestDatabase();
+});
+
+afterAll(() => db.destroy());
+
+beforeEach(async () => {
+  // Each test starts without rooms, or the server would restore the previous test's rooms.
+  await db.query('TRUNCATE rooms');
+  await startServer();
 });
 
 afterEach(async () => {
@@ -28,6 +47,8 @@ afterEach(async () => {
   clients = [];
   await app.close();
 });
+
+const savedRoom = async (code: string) => (await db.query('SELECT * FROM rooms WHERE code = $1', [code]))[0];
 
 class Client {
   socket: Socket;
@@ -57,7 +78,8 @@ class Client {
   /** Plays this client's turns with the bot's choices. */
   autoplay() {
     const move = (room: RoomView) => {
-      if (room.game?.legal) void this.send('game:action', chooseBotAction(room.game));
+      // A move still waiting for its answer when the test disconnects is dropped, which is fine.
+      if (room.game?.legal) this.send('game:action', chooseBotAction(room.game)).catch(() => {});
     };
     this.socket.on('room:state', move);
     if (this.states.length) move(this.room);
@@ -161,8 +183,41 @@ it('enforces lobby limits and closes rooms everyone left', async () => {
   expect(await settings(4, 5)).toEqual({ ok: false, error: 'invalid' });
   expect(await settings(4, 8)).toMatchObject({ ok: true });
   await people[0].send('room:start');
+  await waitFor(() => !!people[0].room.game);
+  expect(await savedRoom(code)).toBeTruthy();
   for (const p of people) expect(await p.send('room:leave')).toMatchObject({ ok: true });
   expect(await people[0].join(code)).toEqual({ ok: false, error: 'roomNotFound' });
+  await vi.waitFor(async () => expect(await savedRoom(code)).toBeUndefined());
+});
+
+it('keeps rooms and games through a server restart', async () => {
+  const [a, b] = [new Client('Dana'), new Client('Omer')];
+  const code = await a.create();
+  await b.join(code);
+  await a.send('room:start');
+  await waitFor(() => !!a.room.game);
+  const { hand, scores } = a.room.game!;
+  a.socket.disconnect();
+  b.socket.disconnect();
+
+  await app.close();
+  const saved = await savedRoom(code);
+  expect(saved).toMatchObject({ player_count: 4, host_id: a.token });
+  expect(saved.game.hands).toContainEqual(hand);
+  await startServer();
+
+  const back = new Client('Dana', a.token);
+  expect(await back.join(code)).toMatchObject({ ok: true });
+  await waitFor(() => !!back.room);
+  expect(back.room.yourSeat).toBe(0);
+  expect(back.room.seats[0]).toMatchObject({ nickname: 'Dana', isHost: true });
+  expect(back.room.seats[1]).toMatchObject({ nickname: 'Omer', connected: false });
+  expect(back.room.game!.scores).toEqual(scores);
+  // Bots carry on for whoever doesn't come back, so the game still finishes.
+  back.autoplay();
+  await waitFor(() => back.room.game?.phase === 'gameOver');
+  // A stranger still can't take a seat in the restored game.
+  expect(await new Client('Late').join(code)).toEqual({ ok: false, error: 'gameInProgress' });
 });
 
 it('refuses bad tokens, and game events outside a room', async () => {

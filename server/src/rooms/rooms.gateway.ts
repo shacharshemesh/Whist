@@ -36,6 +36,7 @@ export class RoomsGateway implements OnGatewayInit, OnGatewayDisconnect {
   constructor(@Inject(RoomsService) private rooms: RoomsService) {}
 
   afterInit(server: Server<ClientEvents, ServerEvents, DefaultEventsMap, ClientData>) {
+    this.rooms.useSender(this.send);
     server.use((socket, next) => {
       const token = tokenSchema.safeParse(socket.handshake.auth.token);
       if (!token.success) return next(new Error('invalid'));
@@ -50,7 +51,7 @@ export class RoomsGateway implements OnGatewayInit, OnGatewayDisconnect {
 
   @On('room:create')
   create(@ConnectedSocket() client: Client, @MessageBody(new ZodPipe(schemas.create)) body: Payload<'create'>) {
-    return this.enter(client, body.nickname, () => this.rooms.create(body.playerCount, this.send));
+    return this.enter(client, body.nickname, () => this.rooms.create(body.playerCount));
   }
 
   @On('room:join')

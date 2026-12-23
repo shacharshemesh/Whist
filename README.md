@@ -4,12 +4,15 @@ Online whist for 3 or 4 players, in English and Hebrew. A React client and a Nes
 
 ## Run
 
-Needs Node 24 or newer.
+Needs Node 24 or newer and PostgreSQL, with an empty database for the game (`whist` by default).
 
 ```
 npm install
+cp .env.example .env   # then fill in DB_PASSWORD and anything else that differs
 npm run dev
 ```
+
+The server creates its tables when it starts, by running the database migrations.
 
 This starts the client and the server together. Open http://localhost:3000, create a room and share its link. Empty seats are played by bots, so one person is enough to try it.
 
@@ -35,6 +38,11 @@ Open the game through this computer's network address (for example `http://192.1
 | `npm test` | Rules, 2,000 simulated bot games, and server tests |
 | `npm run typecheck` | Type check |
 | `npm run lint` | Lint |
+| `npm run db:show` | List the database migrations and which are applied |
+| `npm run db:migrate` / `npm run db:revert` | Apply pending migrations / undo the last one |
+| `npm run db:generate -- --name=AddSomething` | Write a migration for a change to the tables |
+
+The server tests need PostgreSQL too. They create and use a separate database, `whist_test` (`DB_TEST_NAME`), so the database user needs permission to create databases.
 
 The workspace uses [Nx](https://nx.dev): each command runs a target in every project (`client`, `server`, `shared`), and results are cached, so unchanged projects are skipped. Run one project with `npx nx <target> <project>`, for example `npx nx test server`.
 
@@ -44,11 +52,17 @@ The workspace uses [Nx](https://nx.dev): each command runs a target in every pro
 |---|---|
 | `PORT` | `3000`. In development the game server also uses the next port, `3001` |
 | `HOST` | `0.0.0.0`. Production only; development always uses `localhost` |
+| `DB_HOST`, `DB_PORT` | `localhost`, `5432` |
+| `DB_USER`, `DB_PASSWORD` | `postgres`, none |
+| `DB_NAME` | `whist` |
+| `DB_TEST_NAME` | `whist_test`, used only by the tests |
+
+They can be set in the environment or in `.env` in the project root.
 
 ## How it works
 
 - `client`: the interface, built with Vite and React.
-- `server`: rooms and sockets, built with NestJS. The server checks every move and sends each player only their own cards.
+- `server`: rooms and sockets, built with NestJS. The server checks every move and sends each player only their own cards. Rooms are saved to PostgreSQL with TypeORM.
 - `shared`: the rules as pure functions, the bots, and the messages the client and server exchange.
 
-There are no accounts and no database. A nickname lasts until its browser tab closes, scores belong to one game in one room, and everything is kept in memory, so restarting the server ends running games.
+There are no accounts. The browser remembers the last nickname, and scores belong to one game in one room. Every room and game is saved to the database, so restarting the server doesn't end running games: players return to their seats when their pages reconnect.

@@ -1,9 +1,9 @@
 # Whist
 
-Online multiplayer whist for 3 or 4 players, in English and Hebrew. Bots fill empty seats. Node 24+, TypeScript, an Nx monorepo on npm workspaces:
+Online multiplayer whist for 3 or 4 players, in English and Hebrew. Bots fill empty seats. Node 24+, TypeScript, PostgreSQL, an Nx monorepo on npm workspaces:
 
 - `client` (`@whist/client`): browser app. Vite, React 19, React Router, Tailwind 4, socket.io-client
-- `server` (`@whist/server`): game server. NestJS 12 with a Socket.IO gateway, Zod, run with tsx (no build step)
+- `server` (`@whist/server`): game server. NestJS 12 with a Socket.IO gateway, Zod, TypeORM on PostgreSQL, run with tsx (no build step)
 - `shared` (`@whist/shared`): game rules and the client/server protocol
 
 `client` and `server` both import `shared`, and never each other. `rules.md` is the source of truth for game rules.
@@ -18,6 +18,7 @@ Run from the root:
 - One test file: `npm run test:file -- shared/tests/engine.test.ts`
 - One project: `npx nx test server` (or `typecheck`, `lint`; projects are `client`, `server`, `shared`)
 - Add a dependency: `npm install <package> -w client` (or `server`, `shared`)
+- Database: `npm run db:show`, `db:migrate`, `db:revert`, `db:generate -- --name=AddSomething`. Settings come from `.env` (copy `.env.example`)
 
 The root scripts call Nx. Each project's targets are in its `project.json` (`dev`, `build`, `start`, `test`, `typecheck`, `lint`), and `nx.json` sets which are cached. Nx caches `build`, `test`, `typecheck` and `lint`, so an unchanged project is skipped; add `--skip-nx-cache` to force a run. `start` builds the client first. The targets start their tools through `scripts/run.mjs`, which fixes a Windows drive-letter problem that breaks Vitest. Don't call Vitest directly.
 
@@ -26,14 +27,18 @@ The root scripts call Nx. Each project's targets are in its `project.json` (`dev
 - Development runs two processes: Vite on `PORT` (3000) serves the client and proxies `/socket.io` to the game server on `PORT + 1` (3001).
 - Production runs one: the server serves `client/dist` and Socket.IO on the same port, so there is no CORS setup.
 - The client reloads by itself, but the server doesn't: restart `npm run dev` after changing `server` or `shared`. Don't add `--watch`; OneDrive touches files while syncing, which restarts the server and wipes every room.
-- There is no database or HTTP API. Rooms live in memory, so a restart ends all games.
+- There is no HTTP API. Every room is saved to PostgreSQL (one `rooms` row: settings, host, seats, and the whole `GameState` as JSON), and the server loads them all when it starts, so games survive a restart. While running, rooms are also held in memory with what can't be saved: socket connections and timers. Writes happen in the background after each change, so moves never wait for the database.
+- Only one server process may use a database: rooms aren't shared between processes.
+- The schema changes only through migrations; `synchronize` stays off. The server runs pending migrations when it starts. After changing `room.entity.ts`, run `npm run db:generate -- --name=...` (needs the database up to date), check the file, and add its class to the `migrations` list in `server/src/database/options.ts`.
+- The server tests use a real database, `DB_TEST_NAME` (`whist_test`). They create it if missing and empty it before each test.
 
 Where things are:
 
 - `shared/src/game`: pure rules, no network or UI. `engine.ts` (state machine), `cards.ts`, `scoring.ts`, `bot.ts`, `view.ts`, `types.ts`
 - `shared/src/protocol.ts`: Zod schemas, event types and error codes
+- `server/src/database`: `options.ts` (connection settings, migration list), `data-source.ts` (for the TypeORM command line), `migrations/`
 - `server/src/main.ts`: entry, static files in production. `app.module.ts` imports `rooms/rooms.module.ts`
-- `server/src/rooms`: `rooms.gateway.ts` (socket events), `rooms.service.ts` (all open rooms), `room.ts` (one room: seats, host, timers, bot turns, reconnects; plain class, no Nest), `zod.pipe.ts` (validates payloads), `ack.interceptor.ts` (turns return values and `RoomError`s into the `Result` the client gets)
+- `server/src/rooms`: `rooms.gateway.ts` (socket events), `rooms.service.ts` (all open rooms; loads them at start, writes the last changes at shutdown), `room.ts` (one room: seats, host, timers, bot turns, reconnects, `toRecord`/`restore`; plain class, no Nest), `room.store.ts` (database writes, merged per room), `room.entity.ts` (the `rooms` table), `zod.pipe.ts` (validates payloads), `ack.interceptor.ts` (turns return values and `RoomError`s into the `Result` the client gets)
 - `client/src`: `main.tsx` (entry, routes), `pages`, `components`, `lib/client.ts` (socket, `request`, `watchRoom`), `lib/stored.ts` (sessionStorage hook), `i18n/messages.ts` (all UI text)
 
 Move flow: component `send()` → `request()` → `RoomsGateway` (payload checked by `ZodPipe`) → `Room.act()` → `applyAction()` → `Room.changed()` → each player receives `room:state` with their own full `RoomView`. The client renders the latest view and doesn't decide what is legal.
@@ -45,7 +50,8 @@ Phases: `trumpBidding` → `contractBidding` → `trickPlay` → `handOver` (nex
 - Never send `GameState` to a client; it contains every hand. Always go through `viewFor()`. Player tokens are secret too.
 - `legalActions()` is the only definition of what is legal. The engine, UI and bots all use it, so don't repeat rule checks elsewhere.
 - Engine functions never mutate their input, and take randomness as an `rng` argument.
-- Every change to a `Room` must end in `changed()`, which picks the host, resets timers and broadcasts.
+- Every change to a `Room` must end in `changed()`, which picks the host, resets timers, saves and broadcasts. A new field that must survive a restart goes in `RoomRecord`, `toRecord()` and `restore()`.
+- The `rooms` table holds every hand and every player token. Never return it to a client.
 - In Nest constructors always write `@Inject(Token)`, even for classes. tsx doesn't emit decorator type metadata, so injection by type alone gives `undefined`.
 - Gateway handlers return plain data or throw `RoomError`; they never call the acknowledgement themselves.
 - Bots choose from a `GameView`, never from the full state.

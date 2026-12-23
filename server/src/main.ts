@@ -28,6 +28,8 @@ function serveClient() {
 }
 
 const app = await NestFactory.create(AppModule);
+// On Ctrl+C or a stop signal, finish writing rooms to the database before exiting.
+app.enableShutdownHooks();
 // In development Vite serves the client on PORT and forwards sockets here, one port up.
 if (prod) app.use(serveClient());
 await app.listen(prod ? port : port + 1, host);
