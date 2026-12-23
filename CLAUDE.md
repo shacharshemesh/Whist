@@ -49,7 +49,7 @@ Phases: `trumpBidding` → `contractBidding` → `trickPlay` → `handOver` (nex
 - In Nest constructors always write `@Inject(Token)`, even for classes. tsx doesn't emit decorator type metadata, so injection by type alone gives `undefined`.
 - Gateway handlers return plain data or throw `RoomError`; they never call the acknowledgement themselves.
 - Bots choose from a `GameView`, never from the full state.
-- `createStored` uses sessionStorage, so each browser tab is a separate player. Two tabs are enough to test multiplayer.
+- `createStored` uses sessionStorage, so each browser tab is a separate player. Two tabs are enough to test multiplayer. With `remember` (only the nickname) it also writes localStorage, so a new tab starts with the last nickname; never use it for the token.
 
 ## Conventions
 

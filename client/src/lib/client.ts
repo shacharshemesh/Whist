@@ -2,7 +2,7 @@ import { io, type Socket } from 'socket.io-client';
 import type { Requests, Result, RoomView } from '@whist/shared/protocol';
 import { createStored } from './stored';
 
-export const nicknameStore = createStored('Whist.nickname');
+export const nicknameStore = createStored('Whist.nickname', { remember: true });
 const tokenStore = createStored('Whist.token');
 
 /** The secret that lets this tab return to its seat after a refresh. */
