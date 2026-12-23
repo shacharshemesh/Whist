@@ -50,8 +50,11 @@ function Account() {
   const inRoom = pathname.startsWith('/room/');
   return (
     <>
-      <span className="max-w-32 truncate px-2 font-medium">
-        <bdi>{auth.user.name}</bdi>
+      <span className="flex items-center gap-2 px-2">
+        <bdi className="max-w-32 truncate font-medium">{auth.user.name}</bdi>
+        <span dir="ltr" className="rounded bg-felt-deep px-1.5 text-sm text-gold tabular-nums" title={t.yourPoints}>
+          {auth.user.points}
+        </span>
       </span>
       {!inRoom && (
         <button className="min-h-11 rounded-lg px-3 hover:bg-felt-light" onClick={() => void signOut()}>

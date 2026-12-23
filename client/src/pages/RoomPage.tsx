@@ -4,7 +4,7 @@ import { Lobby } from '@/components/Lobby';
 import { NicknameField } from '@/components/NicknameField';
 import { Table } from '@/components/Table';
 import { useLanguage } from '@/i18n';
-import { useAuth } from '@/lib/auth';
+import { refreshAuth, useAuth } from '@/lib/auth';
 import { nicknameStore, request, watchRoom, type RequestError, type Send } from '@/lib/client';
 import type { RoomView } from '@whist/shared/protocol';
 
@@ -47,6 +47,7 @@ function AskNickname({ code }: { code: string }) {
 function Room({ code, nickname }: { code: string; nickname: string }) {
   const { t } = useLanguage();
   const navigate = useNavigate();
+  const signedIn = !!useAuth()?.user;
   const [room, setRoom] = useState<RoomView | null>(null);
   const [online, setOnline] = useState(false);
   const [joinError, setJoinError] = useState<RequestError | null>(null);
@@ -64,6 +65,12 @@ function Room({ code, nickname }: { code: string; nickname: string }) {
     [code, nickname],
   );
 
+  // The game's points have just been added to the total.
+  const over = room?.game?.phase === 'gameOver';
+  useEffect(() => {
+    if (over && signedIn) refreshAuth();
+  }, [over, signedIn]);
+
   const send: Send = useCallback(async (event, payload) => {
     setBusy(true);
     setError(null);
@@ -73,7 +80,7 @@ function Room({ code, nickname }: { code: string; nickname: string }) {
   }, []);
 
   async function leave() {
-    if (room?.game && room.game.phase !== 'gameOver' && !confirm(t.leaveConfirm)) return;
+    if (room?.game && room.game.phase !== 'gameOver' && !confirm(signedIn ? t.leaveConfirmSignedIn : t.leaveConfirm)) return;
     await request('room:leave', null);
     navigate('/');
   }

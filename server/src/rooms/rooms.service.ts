@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger, type OnApplicationShutdown, type OnModuleIn
 import type { PlayerCount } from '@whist/shared/game/types';
 import { ClientError } from '../common/client-error';
 import { Room, type RoomDeps, type RoomRecord, type Timings } from './room';
+import { PointsService } from '../users/points.service';
 import { RoomStore } from './room.store';
 
 export const TIMINGS = Symbol('TIMINGS');
@@ -23,6 +24,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
   constructor(
     @Inject(TIMINGS) private timings: Timings,
     @Inject(RoomStore) private store: RoomStore,
+    @Inject(PointsService) private points: PointsService,
   ) {}
 
   /** Runs before the server accepts connections, so every saved room is back before anyone rejoins. */
@@ -66,6 +68,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
       timings: this.timings,
       send: (connectionId, view) => this.send(connectionId, view),
       save: (record: RoomRecord) => this.store.save(record),
+      award: (gameId, awards) => this.points.award(gameId, awards),
     };
     const room = make(deps, () => {
       this.rooms.delete(code);

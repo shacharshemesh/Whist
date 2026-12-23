@@ -1,11 +1,11 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { PlayingCard } from '@/components/Card';
 import { Choice } from '@/components/Choice';
 import { NicknameField } from '@/components/NicknameField';
 import type { PlayerCount } from '@whist/shared/game/types';
 import { useLanguage } from '@/i18n';
-import { useAuth } from '@/lib/auth';
+import { refreshAuth, useAuth } from '@/lib/auth';
 import { nicknameStore, request, type RequestError } from '@/lib/client';
 
 export function HomePage() {
@@ -14,6 +14,8 @@ export function HomePage() {
   const saved = nicknameStore.use();
   const user = useAuth()?.user;
   const [typed, setTyped] = useState<string | null>(null);
+  // Back from a game: the total may have changed.
+  useEffect(() => refreshAuth(), []);
   // A signed-in player plays under their account's name.
   const nickname = user?.name ?? typed ?? saved;
   const [players, setPlayers] = useState<PlayerCount>(4);
@@ -51,9 +53,15 @@ export function HomePage() {
 
       <form onSubmit={submit} className="space-y-6">
         {user ? (
-          <p className="text-lg">
-            {t.playingAs} <bdi className="font-bold">{user.name}</bdi>
-          </p>
+          <div>
+            <p className="text-lg">
+              {t.playingAs} <bdi className="font-bold">{user.name}</bdi>
+            </p>
+            <p className="text-muted">
+              {t.yourPoints}: <bdi dir="ltr" className="font-bold text-gold">{user.points}</bdi> ·{' '}
+              {t.gamesPlayed(user.gamesPlayed)}
+            </p>
+          </div>
         ) : (
           <NicknameField value={nickname} onChange={setTyped} />
         )}

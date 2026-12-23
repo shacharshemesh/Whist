@@ -51,7 +51,7 @@ afterAll(() => db.destroy());
 
 beforeEach(async () => {
   // Each test starts without rooms, or the server would restore the previous test's rooms.
-  await db.query('TRUNCATE rooms, users, sessions');
+  await db.query('TRUNCATE rooms, users, sessions, points');
   await startServer();
 });
 
@@ -256,7 +256,7 @@ describe('accounts', () => {
     expect(await guest.send('auth:session')).toEqual({ ok: true, data: { user: null, googleClientId: 'test-client-id' } });
 
     const { session, user } = await register();
-    expect(user).toEqual({ name: 'Dana', email: 'dana@example.com' });
+    expect(user).toEqual({ name: 'Dana', email: 'dana@example.com', points: 0, gamesPlayed: 0 });
     const [row] = await db.query('SELECT * FROM users');
     expect(row.password_hash).toMatch(/^scrypt:/);
     expect(row.password_hash).not.toContain(dana.password);
@@ -330,5 +330,79 @@ describe('accounts', () => {
     // Signed out, the same tab is a stranger to the account's seat.
     await first.send('auth:logout');
     expect(await first.join(code)).toEqual({ ok: false, error: 'gameInProgress' });
+  });
+});
+
+describe('points', () => {
+  /** A client signed in to a new account of its own. */
+  async function player(name: string) {
+    const client = new Client(name);
+    const result = await client.send('auth:register', { name, email: `${name}@example.com`, password: 'password1' });
+    if (!result.ok) throw new Error(result.error);
+    return client;
+  }
+  const totals = async (client: Client) => {
+    const result = await client.send('auth:session');
+    if (!result.ok || !result.data.user) throw new Error('not signed in');
+    const { points, gamesPlayed } = result.data.user;
+    return { points, gamesPlayed };
+  };
+
+  it('adds the final score of a finished game to each signed-in player, and nothing for guests', async () => {
+    const [dana, omer] = [await player('Dana'), await player('Omer')];
+    const guest = new Client('Guest');
+    const code = await dana.create();
+    await omer.join(code);
+    await guest.join(code);
+    await dana.send('room:start');
+    for (const client of [dana, omer, guest]) client.autoplay();
+    await waitFor(() => dana.room.game?.phase === 'gameOver');
+    const scores = dana.room.game!.scores;
+
+    await vi.waitFor(async () => expect(await totals(dana)).toEqual({ points: scores[0], gamesPlayed: 1 }));
+    expect(await totals(omer)).toEqual({ points: scores[1], gamesPlayed: 1 });
+    expect(await db.query('SELECT * FROM points')).toHaveLength(2);
+  });
+
+  it('takes 10 points from a player who leaves in the middle, who then gets nothing for the game', async () => {
+    const [dana, omer] = [await player('Dana'), await player('Omer')];
+    const code = await dana.create(3);
+    await omer.join(code);
+    await dana.send('room:start');
+    await waitFor(() => !!omer.room.game);
+    await omer.send('room:leave');
+    await vi.waitFor(async () => expect(await totals(omer)).toEqual({ points: -10, gamesPlayed: 0 }));
+
+    // Coming back and leaving again costs nothing more.
+    await omer.join(code);
+    await omer.send('room:leave');
+    dana.autoplay();
+    await waitFor(() => dana.room.game?.phase === 'gameOver');
+    await vi.waitFor(async () => expect((await totals(dana)).gamesPlayed).toBe(1));
+    expect(await totals(omer)).toEqual({ points: -10, gamesPlayed: 0 });
+  });
+
+  it("takes 10 points at the end from a player who disconnected and didn't come back", async () => {
+    const [dana, omer] = [await player('Dana'), await player('Omer')];
+    const code = await dana.create(3);
+    await omer.join(code);
+    await dana.send('room:start');
+    await waitFor(() => !!omer.room.game);
+    omer.socket.disconnect();
+    await waitFor(() => dana.room.seats[1].botControlled);
+    dana.autoplay();
+    await waitFor(() => dana.room.game?.phase === 'gameOver');
+    await vi.waitFor(async () => expect((await totals(dana)).gamesPlayed).toBe(1));
+    const rows = await db.query(`SELECT points, reason FROM points JOIN users ON users.id = points.user_id WHERE users.name = 'Omer'`);
+    expect(rows).toEqual([{ points: -10, reason: 'left' }]);
+  });
+
+  it('takes 10 points from everyone when an unfinished game closes because nobody came back', async () => {
+    const dana = await player('Dana');
+    const code = await dana.create();
+    await dana.send('room:start');
+    dana.socket.disconnect();
+    await vi.waitFor(async () => expect(await savedRoom(code)).toBeUndefined(), { timeout: 20_000, interval: 20 });
+    await vi.waitFor(async () => expect(await db.query('SELECT points, reason FROM points')).toEqual([{ points: -10, reason: 'left' }]));
   });
 });

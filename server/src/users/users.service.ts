@@ -4,6 +4,7 @@ import type { UserView } from '@whist/shared/protocol';
 import { DataSource, MoreThan, QueryFailedError } from 'typeorm';
 import { ClientError } from '../common/client-error';
 import type { GoogleProfile } from './google';
+import { PointsService } from './points.service';
 import { DECOY_HASH, hashPassword, verifyPassword } from './password';
 import { SessionEntity, UserEntity, type UserRow } from './user.entity';
 
@@ -22,7 +23,10 @@ const isUniqueViolation = (error: unknown) =>
 
 @Injectable()
 export class UsersService {
-  constructor(@Inject(DataSource) private db: DataSource) {}
+  constructor(
+    @Inject(DataSource) private db: DataSource,
+    @Inject(PointsService) private points: PointsService,
+  ) {}
 
   private get users() {
     return this.db.getRepository(UserEntity);
@@ -107,7 +111,7 @@ export class UsersService {
   }
 
   async view(user: SignedInUser): Promise<UserView> {
-    return { name: user.name, email: user.email };
+    return { name: user.name, email: user.email, ...(await this.points.totals(user.id)) };
   }
 }
 

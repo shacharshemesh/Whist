@@ -71,6 +71,9 @@ export interface RoomView {
 export interface UserView {
   name: string;
   email: string | null;
+  /** Total over every finished game, less 10 for each game left before the end. */
+  points: number;
+  gamesPlayed: number;
 }
 
 export interface AuthState {

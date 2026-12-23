@@ -21,6 +21,11 @@ async function load() {
   setAuth(result.data);
 }
 
+/** Fetches the account again, for its new points total. */
+export function refreshAuth() {
+  void load();
+}
+
 export function startAuth() {
   const socket = getSocket();
   socket.on('connect', () => void load());

@@ -77,6 +77,9 @@ const en = {
   playingAs: 'Playing as',
   orSignIn: 'Or sign in, to play under your account',
   or: 'or',
+  yourPoints: 'Your points',
+  gamesPlayed: (n: number) => (n === 1 ? '1 game' : `${n} games`),
+  leaveConfirmSignedIn: 'Leave the game? A bot will play your cards, and you lose 10 points.',
   googleUnavailable: 'Google sign-in couldn\'t load. Use your email instead.',
   errors: {
     invalid: 'Check the details and try again.',
@@ -177,6 +180,9 @@ const he: Messages = {
   playingAs: 'משחקים בתור',
   orSignIn: 'או התחברות, כדי לשחק עם החשבון',
   or: 'או',
+  yourPoints: 'הנקודות שלך',
+  gamesPlayed: (n) => (n === 1 ? 'משחק אחד' : `${n} משחקים`),
+  leaveConfirmSignedIn: 'לצאת מהמשחק? בוט ישחק בקלפים שלך, ויירדו לך 10 נקודות.',
   googleUnavailable: 'לא ניתן לטעון את ההתחברות עם Google. אפשר להתחבר עם אימייל.',
   errors: {
     invalid: 'כדאי לבדוק את הפרטים ולנסות שוב.',

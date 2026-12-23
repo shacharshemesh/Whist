@@ -66,7 +66,7 @@ They can be set in the environment or in `.env` in the project root.
 - `server`: rooms and sockets, built with NestJS. The server checks every move and sends each player only their own cards. Rooms are saved to PostgreSQL with TypeORM.
 - `shared`: the rules as pure functions, the bots, and the messages the client and server exchange.
 
-Players can create an account with an email and password or with Google, or play as a guest with a nickname, which the browser remembers. Signed in, a player keeps their seat from any tab or device.
+Players can create an account with an email and password or with Google, or play as a guest with a nickname, which the browser remembers. Signed in, a player keeps their seat from any tab or device, and has a points total over all their games: every finished game adds the player's final score, and leaving a game before it ends costs 10 points.
 
 ## Google sign-in
 

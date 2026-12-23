@@ -1,10 +1,11 @@
-import { randomInt } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { chooseBotAction } from '@whist/shared/game/bot';
 import { applyAction, createGame, handOptions, IllegalAction, startNextHand } from '@whist/shared/game/engine';
 import type { Action, GameState, PlayerCount } from '@whist/shared/game/types';
 import { viewFor } from '@whist/shared/game/view';
 import type { RoomView } from '@whist/shared/protocol';
 import { ClientError } from '../common/client-error';
+import { LEAVE_PENALTY, type Award } from '../users/points.service';
 
 export interface Timings {
   botMove: number;
@@ -44,6 +45,8 @@ interface Human {
   botControlled: boolean;
   /** Left on purpose, so is not expected back. */
   left: boolean;
+  /** Has already lost points for leaving this game. */
+  penalized: boolean;
   graceTimer?: NodeJS.Timeout;
 }
 
@@ -52,7 +55,15 @@ type Seat = Human | 'bot';
 /** What the database keeps of a seat. Connections and timers only exist while the server runs. */
 export type SeatRecord =
   | { kind: 'bot' }
-  | { kind: 'human'; playerId: string; userId?: string | null; nickname: string; botControlled: boolean; left: boolean };
+  | {
+      kind: 'human';
+      playerId: string;
+      userId?: string | null;
+      nickname: string;
+      botControlled: boolean;
+      left: boolean;
+      penalized?: boolean;
+    };
 
 /** What the database keeps of a room: enough to carry on after the server restarts. */
 export interface RoomRecord {
@@ -62,6 +73,8 @@ export interface RoomRecord {
   hostId: string | null;
   seats: SeatRecord[];
   game: GameState | null;
+  /** Names the current game for its players' points, so a game never counts twice. */
+  gameId?: string | null;
 }
 
 export interface RoomDeps {
@@ -69,6 +82,8 @@ export interface RoomDeps {
   send: (connectionId: string, view: RoomView) => void;
   /** Called with the room's new state after every change. */
   save: (record: RoomRecord) => void;
+  /** Adds to signed-in players' totals. */
+  award: (gameId: string, awards: Award[]) => void;
 }
 
 const rng = () => randomInt(2 ** 32) / 2 ** 32;
@@ -78,6 +93,7 @@ export class Room {
   private hostId: string | null = null;
   private totalHands: number;
   private game: GameState | null = null;
+  private gameId: string | null = null;
   private turnTimer?: NodeJS.Timeout;
   private emptyTimer?: NodeJS.Timeout;
   private ended = false;
@@ -97,6 +113,7 @@ export class Room {
     room.totalHands = record.totalHands;
     room.hostId = record.hostId;
     room.game = record.game;
+    room.gameId = record.game ? (record.gameId ?? randomUUID()) : null;
     room.seats = record.seats.map((seat) =>
       seat.kind === 'bot'
         ? 'bot'
@@ -106,6 +123,7 @@ export class Room {
             nickname: seat.nickname,
             botControlled: seat.botControlled,
             left: seat.left,
+            penalized: seat.penalized ?? false,
             connections: new Set<string>(),
           },
     );
@@ -130,9 +148,11 @@ export class Room {
               nickname: seat.nickname,
               botControlled: seat.botControlled,
               left: seat.left,
+              penalized: seat.penalized,
             },
       ),
       game: this.game,
+      gameId: this.gameId,
     };
   }
 
@@ -141,7 +161,7 @@ export class Room {
     if (!human) {
       if (this.game) throw new ClientError('gameInProgress');
       if (this.seats.length >= this.playerCount) throw new ClientError('roomFull');
-      human = { ...who, nickname, connections: new Set(), botControlled: false, left: false };
+      human = { ...who, nickname, connections: new Set(), botControlled: false, left: false, penalized: false };
       this.seats.push(human);
     }
     clearTimeout(human.graceTimer);
@@ -163,6 +183,7 @@ export class Room {
     const human = this.require(who);
     human.connections.clear();
     human.left = true;
+    if (this.inProgress()) this.penalize([human]);
     this.giveUpSeat(human);
   }
 
@@ -181,6 +202,8 @@ export class Room {
     if (this.game) throw new ClientError('gameInProgress');
     while (this.seats.length < this.playerCount) this.seats.push('bot');
     this.game = createGame(this.playerCount, this.totalHands, rng);
+    this.gameId = randomUUID();
+    for (const human of this.humans()) human.penalized = false;
     // Anyone still missing from the lobby now gets the shorter in-game grace period.
     for (const human of this.humans()) if (!human.connections.size) this.startGrace(human);
     this.changed();
@@ -191,6 +214,7 @@ export class Room {
     this.requireHost(who);
     if (this.game?.phase !== 'gameOver') throw new ClientError('illegalAction');
     this.game = null;
+    this.gameId = null;
     this.seats = this.humans().filter((human) => {
       if (!human.connections.size) clearTimeout(human.graceTimer);
       return human.connections.size > 0;
@@ -218,6 +242,8 @@ export class Room {
 
   /** The room has ended: stop its timers and remove it. */
   close() {
+    // Closing before the end means everyone still in the game abandoned it.
+    if (this.inProgress()) this.penalize(this.humans());
     this.suspend();
     this.ended = true;
     this.onClosed();
@@ -235,8 +261,45 @@ export class Room {
   }
 
   private setGame(game: GameState) {
+    const finished = game.phase === 'gameOver' && this.game?.phase !== 'gameOver';
     this.game = game;
+    if (finished) this.settle();
     this.changed();
+  }
+
+  private inProgress() {
+    return !!this.game && this.game.phase !== 'gameOver';
+  }
+
+  /**
+   * The game has just ended. Signed-in players who saw it through add their score to their total.
+   * Those who left or never came back lose 10 instead, unless they already have.
+   */
+  private settle() {
+    const awards: Award[] = [];
+    const quitters: Human[] = [];
+    this.seats.forEach((seat, i) => {
+      if (seat === 'bot' || !seat.userId) return;
+      if (seat.left || seat.botControlled) quitters.push(seat);
+      else awards.push({ userId: seat.userId, points: this.game!.scores[i], reason: 'game' });
+    });
+    // One write, so the whole result is recorded together.
+    this.deps.award(this.gameId!, [...awards, ...this.penalties(quitters)]);
+  }
+
+  /** Takes 10 points from each signed-in player here, once per game. */
+  private penalize(humans: Human[]) {
+    this.deps.award(this.gameId!, this.penalties(humans));
+  }
+
+  private penalties(humans: Human[]): Award[] {
+    const awards: Award[] = [];
+    for (const human of humans) {
+      if (!human.userId || human.penalized) continue;
+      human.penalized = true;
+      awards.push({ userId: human.userId, points: LEAVE_PENALTY, reason: 'left' });
+    }
+    return awards;
   }
 
   private startGrace(human: Human) {
