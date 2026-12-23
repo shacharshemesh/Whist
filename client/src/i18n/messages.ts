@@ -58,6 +58,11 @@ const en = {
   nextHand: 'Next hand',
   nextSoon: 'The next hand starts soon',
   playAgain: 'Play again',
+  scores: 'Scores',
+  scoresKey: 'Under each score: tricks won / bid',
+  noScoresYet: 'Scores appear here after the first hand.',
+  lastTrick: 'Last trick',
+  close: 'Close',
   errors: {
     invalid: 'Check the details and try again.',
     roomNotFound: 'This room doesn\'t exist or has closed.',
@@ -134,6 +139,11 @@ const he: Messages = {
   nextHand: 'לסיבוב הבא',
   nextSoon: 'הסיבוב הבא יתחיל בקרוב',
   playAgain: 'משחק נוסף',
+  scores: 'טבלת ניקוד',
+  scoresKey: 'מתחת לכל ניקוד: לקיחות / הכרזה',
+  noScoresYet: 'הניקוד יופיע כאן אחרי הסיבוב הראשון.',
+  lastTrick: 'הלקיחה הקודמת',
+  close: 'סגירה',
   errors: {
     invalid: 'כדאי לבדוק את הפרטים ולנסות שוב.',
     roomNotFound: 'החדר לא קיים או שנסגר.',

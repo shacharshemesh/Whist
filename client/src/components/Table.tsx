@@ -6,6 +6,7 @@ import { useTurnAlert } from '@/lib/turnAlert';
 import type { RoomView, SeatView } from '@whist/shared/protocol';
 import { ContractPanel, TrumpPanel } from './BidPanels';
 import { PlayingCard, SuitChip } from './Card';
+import { ScoresButton } from './Scores';
 import { Summary } from './Summary';
 
 interface Props {
@@ -68,9 +69,12 @@ export function Table({ room, game, busy, send, onLeave }: Props) {
             {allBid && <strong className="text-gold"> {contractTotal > TRICKS ? t.over : t.under}</strong>}
           </span>
         )}
-        <button className="ms-auto min-h-9 rounded-lg px-3 hover:bg-felt-light" onClick={onLeave}>
-          {t.leave}
-        </button>
+        <span className="ms-auto flex">
+          <ScoresButton game={game} names={names} />
+          <button className="min-h-9 rounded-lg px-3 hover:bg-felt-light" onClick={onLeave}>
+            {t.leave}
+          </button>
+        </span>
       </div>
 
       {finished ? (
