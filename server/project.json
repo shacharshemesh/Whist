@@ -10,11 +10,36 @@
     },
     "start": {
       "continuous": true,
-      "dependsOn": [{ "projects": ["client"], "target": "build" }],
+      "dependsOn": [
+        {
+          "projects": [
+            "client"
+          ],
+          "target": "build"
+        }
+      ],
       "command": "node scripts/run.mjs node_modules/tsx/dist/cli.mjs --tsconfig server/tsconfig.json server/src/main.ts --prod"
     },
-    "typecheck": { "command": "tsc -p server" },
-    "test": { "command": "node scripts/run.mjs node_modules/vitest/vitest.mjs run server/tests" },
-    "lint": { "command": "eslint server" }
+    "typecheck": {
+      "command": "tsc -p server"
+    },
+    "test": {
+      "command": "node scripts/run.mjs node_modules/vitest/vitest.mjs run server/tests"
+    },
+    "lint": {
+      "command": "eslint server"
+    },
+    "migration-run": {
+      "command": "node scripts/run.mjs node_modules/tsx/dist/cli.mjs --tsconfig server/tsconfig.json node_modules/typeorm/cli.js migration:run -d server/src/database/data-source.ts"
+    },
+    "migration-revert": {
+      "command": "node scripts/run.mjs node_modules/tsx/dist/cli.mjs --tsconfig server/tsconfig.json node_modules/typeorm/cli.js migration:revert -d server/src/database/data-source.ts"
+    },
+    "migration-show": {
+      "command": "node scripts/run.mjs node_modules/tsx/dist/cli.mjs --tsconfig server/tsconfig.json node_modules/typeorm/cli.js migration:show -d server/src/database/data-source.ts"
+    },
+    "migration-generate": {
+      "command": "node scripts/run.mjs node_modules/tsx/dist/cli.mjs --tsconfig server/tsconfig.json node_modules/typeorm/cli.js migration:generate server/src/database/migrations/{args.name} -d server/src/database/data-source.ts --pretty"
+    }
   }
 }

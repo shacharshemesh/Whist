@@ -20,7 +20,11 @@
     "test": "nx run-many -t test",
     "typecheck": "nx run-many -t typecheck",
     "lint": "nx run-many -t lint",
-    "test:file": "node scripts/run.mjs node_modules/vitest/vitest.mjs run"
+    "test:file": "node scripts/run.mjs node_modules/vitest/vitest.mjs run",
+    "db:migrate": "nx migration-run server",
+    "db:revert": "nx migration-revert server",
+    "db:show": "nx migration-show server",
+    "db:generate": "nx migration-generate server"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

@@ -4,3 +4,4 @@ dist
 .env*
 .nx/cache
 .nx/workspace-data
+!.env.example

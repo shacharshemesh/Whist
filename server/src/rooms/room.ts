@@ -46,6 +46,21 @@ interface Human {
 
 type Seat = Human | 'bot';
 
+/** What the database keeps of a seat. Connections and timers only exist while the server runs. */
+export type SeatRecord =
+  | { kind: 'bot' }
+  | { kind: 'human'; playerId: string; nickname: string; botControlled: boolean; left: boolean };
+
+/** What the database keeps of a room: enough to carry on after the server restarts. */
+export interface RoomRecord {
+  code: string;
+  playerCount: PlayerCount;
+  totalHands: number;
+  hostId: string | null;
+  seats: SeatRecord[];
+  game: GameState | null;
+}
+
 export interface RoomDeps {
   timings: Timings;
   send: (connectionId: string, view: RoomView) => void;
