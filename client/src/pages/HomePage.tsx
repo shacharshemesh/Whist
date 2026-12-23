@@ -5,14 +5,17 @@ import { Choice } from '@/components/Choice';
 import { NicknameField } from '@/components/NicknameField';
 import type { PlayerCount } from '@whist/shared/game/types';
 import { useLanguage } from '@/i18n';
+import { useAuth } from '@/lib/auth';
 import { nicknameStore, request, type RequestError } from '@/lib/client';
 
 export function HomePage() {
   const { t } = useLanguage();
   const navigate = useNavigate();
   const saved = nicknameStore.use();
+  const user = useAuth()?.user;
   const [typed, setTyped] = useState<string | null>(null);
-  const nickname = typed ?? saved;
+  // A signed-in player plays under their account's name.
+  const nickname = user?.name ?? typed ?? saved;
   const [players, setPlayers] = useState<PlayerCount>(4);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -23,7 +26,7 @@ export function HomePage() {
     const name = nickname.trim();
     if (!name) return setError('invalid');
     const joining = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'join';
-    nicknameStore.set(name);
+    if (!user) nicknameStore.set(name);
     setError(null);
     setBusy(true);
     const result = joining
@@ -47,7 +50,13 @@ export function HomePage() {
       </div>
 
       <form onSubmit={submit} className="space-y-6">
-        <NicknameField value={nickname} onChange={setTyped} />
+        {user ? (
+          <p className="text-lg">
+            {t.playingAs} <bdi className="font-bold">{user.name}</bdi>
+          </p>
+        ) : (
+          <NicknameField value={nickname} onChange={setTyped} />
+        )}
         <div className="space-y-3">
           <Choice
             label={t.players}

@@ -1,7 +1,8 @@
 import { randomInt } from 'node:crypto';
 import { Inject, Injectable, Logger, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
 import type { PlayerCount } from '@whist/shared/game/types';
-import { Room, RoomError, type RoomDeps, type RoomRecord, type Timings } from './room';
+import { ClientError } from '../common/client-error';
+import { Room, type RoomDeps, type RoomRecord, type Timings } from './room';
 import { RoomStore } from './room.store';
 
 export const TIMINGS = Symbol('TIMINGS');
@@ -37,7 +38,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
   }
 
   create(playerCount: PlayerCount): Room {
-    if (this.rooms.size >= MAX_ROOMS) throw new RoomError('serverFull');
+    if (this.rooms.size >= MAX_ROOMS) throw new ClientError('serverFull');
     let code: string;
     do {
       code = Array.from({ length: 5 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
@@ -47,7 +48,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
 
   get(code: string): Room {
     const room = this.rooms.get(code);
-    if (!room) throw new RoomError('roomNotFound');
+    if (!room) throw new ClientError('roomNotFound');
     return room;
   }
 
@@ -57,7 +58,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
    */
   async onApplicationShutdown() {
     for (const room of this.rooms.values()) room.suspend();
-    await this.store.close();
+    await this.store.flush();
   }
 
   private add(code: string, make: (deps: RoomDeps, onClosed: () => void) => Room): Room {

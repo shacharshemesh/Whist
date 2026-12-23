@@ -3,13 +3,8 @@ import { chooseBotAction } from '@whist/shared/game/bot';
 import { applyAction, createGame, handOptions, IllegalAction, startNextHand } from '@whist/shared/game/engine';
 import type { Action, GameState, PlayerCount } from '@whist/shared/game/types';
 import { viewFor } from '@whist/shared/game/view';
-import type { ErrorCode, RoomView } from '@whist/shared/protocol';
-
-export class RoomError extends Error {
-  constructor(readonly code: ErrorCode) {
-    super(code);
-  }
-}
+import type { RoomView } from '@whist/shared/protocol';
+import { ClientError } from '../common/client-error';
 
 export interface Timings {
   botMove: number;
@@ -33,9 +28,17 @@ export const DEFAULT_TIMINGS: Timings = {
   emptyRoom: 10 * 60_000,
 };
 
-interface Human {
-  /** The browser tab's secret token. Never sent to other players. */
+/** Who is asking: their browser tab, and their account if signed in. */
+export interface Player {
   playerId: string;
+  userId: string | null;
+}
+
+interface Human {
+  /** The secret token of the browser tab that took the sea~t. Never sent to other players. */
+  playerId: string;
+  /** The account that took the seat. Any tab signed in to it can play the seat. */
+  userId: string | null;
   nickname: string;
   connections: Set<string>;
   botControlled: boolean;
@@ -49,7 +52,7 @@ type Seat = Human | 'bot';
 /** What the database keeps of a seat. Connections and timers only exist while the server runs. */
 export type SeatRecord =
   | { kind: 'bot' }
-  | { kind: 'human'; playerId: string; nickname: string; botControlled: boolean; left: boolean };
+  | { kind: 'human'; playerId: string; userId?: string | null; nickname: string; botControlled: boolean; left: boolean };
 
 /** What the database keeps of a room: enough to carry on after the server restarts. */
 export interface RoomRecord {
@@ -99,6 +102,7 @@ export class Room {
         ? 'bot'
         : {
             playerId: seat.playerId,
+            userId: seat.userId ?? null,
             nickname: seat.nickname,
             botControlled: seat.botControlled,
             left: seat.left,
@@ -122,6 +126,7 @@ export class Room {
           : {
               kind: 'human',
               playerId: seat.playerId,
+              userId: seat.userId,
               nickname: seat.nickname,
               botControlled: seat.botControlled,
               left: seat.left,
@@ -131,12 +136,12 @@ export class Room {
     };
   }
 
-  join(playerId: string, nickname: string, connectionId: string) {
-    let human = this.find(playerId);
+  join(who: Player, nickname: string, connectionId: string) {
+    let human = this.find(who);
     if (!human) {
-      if (this.game) throw new RoomError('gameInProgress');
-      if (this.seats.length >= this.playerCount) throw new RoomError('roomFull');
-      human = { playerId, nickname, connections: new Set(), botControlled: false, left: false };
+      if (this.game) throw new ClientError('gameInProgress');
+      if (this.seats.length >= this.playerCount) throw new ClientError('roomFull');
+      human = { ...who, nickname, connections: new Set(), botControlled: false, left: false };
       this.seats.push(human);
     }
     clearTimeout(human.graceTimer);
@@ -147,33 +152,33 @@ export class Room {
     this.changed();
   }
 
-  disconnect(playerId: string, connectionId: string) {
-    const human = this.find(playerId);
+  disconnect(connectionId: string) {
+    const human = this.humans().find((h) => h.connections.has(connectionId));
     if (!human?.connections.delete(connectionId) || human.connections.size) return;
     this.startGrace(human);
     this.changed();
   }
 
-  leave(playerId: string) {
-    const human = this.require(playerId);
+  leave(who: Player) {
+    const human = this.require(who);
     human.connections.clear();
     human.left = true;
     this.giveUpSeat(human);
   }
 
-  updateSettings(playerId: string, playerCount: PlayerCount, totalHands: number) {
-    this.requireHost(playerId);
-    if (this.game) throw new RoomError('gameInProgress');
-    if (this.seats.length > playerCount) throw new RoomError('tooManyPlayers');
-    if (!handOptions(playerCount).includes(totalHands)) throw new RoomError('invalid');
+  updateSettings(who: Player, playerCount: PlayerCount, totalHands: number) {
+    this.requireHost(who);
+    if (this.game) throw new ClientError('gameInProgress');
+    if (this.seats.length > playerCount) throw new ClientError('tooManyPlayers');
+    if (!handOptions(playerCount).includes(totalHands)) throw new ClientError('invalid');
     this.playerCount = playerCount;
     this.totalHands = totalHands;
     this.changed();
   }
 
-  start(playerId: string) {
-    this.requireHost(playerId);
-    if (this.game) throw new RoomError('gameInProgress');
+  start(who: Player) {
+    this.requireHost(who);
+    if (this.game) throw new ClientError('gameInProgress');
     while (this.seats.length < this.playerCount) this.seats.push('bot');
     this.game = createGame(this.playerCount, this.totalHands, rng);
     // Anyone still missing from the lobby now gets the shorter in-game grace period.
@@ -182,9 +187,9 @@ export class Room {
   }
 
   /** After a finished game: back to the lobby with whoever is still here. */
-  backToLobby(playerId: string) {
-    this.requireHost(playerId);
-    if (this.game?.phase !== 'gameOver') throw new RoomError('illegalAction');
+  backToLobby(who: Player) {
+    this.requireHost(who);
+    if (this.game?.phase !== 'gameOver') throw new ClientError('illegalAction');
     this.game = null;
     this.seats = this.humans().filter((human) => {
       if (!human.connections.size) clearTimeout(human.graceTimer);
@@ -193,21 +198,21 @@ export class Room {
     this.changed();
   }
 
-  act(playerId: string, action: Action) {
-    const human = this.require(playerId);
-    if (!this.game) throw new RoomError('illegalAction');
+  act(who: Player, action: Action) {
+    const human = this.require(who);
+    if (!this.game) throw new ClientError('illegalAction');
     let next: GameState;
     try {
       next = applyAction(this.game, this.seats.indexOf(human), action);
     } catch (error) {
-      throw error instanceof IllegalAction ? new RoomError('illegalAction') : error;
+      throw error instanceof IllegalAction ? new ClientError('illegalAction') : error;
     }
     this.setGame(next);
   }
 
-  nextHand(playerId: string) {
-    this.requireHost(playerId);
-    if (this.game?.phase !== 'handOver') throw new RoomError('illegalAction');
+  nextHand(who: Player) {
+    this.requireHost(who);
+    if (this.game?.phase !== 'handOver') throw new ClientError('illegalAction');
     this.setGame(startNextHand(this.game, rng));
   }
 
@@ -326,18 +331,18 @@ export class Room {
     return this.seats.filter((seat) => seat !== 'bot');
   }
 
-  private find(playerId: string) {
-    return this.humans().find((human) => human.playerId === playerId);
+  /** A seat taken with an account belongs to that account, in any tab. A guest's seat belongs to their tab. */
+  private find({ playerId, userId }: Player) {
+    return this.humans().find((human) => (human.userId !== null ? human.userId === userId : human.playerId === playerId));
   }
 
-  private require(playerId: string): Human {
-    const human = this.find(playerId);
-    if (!human) throw new RoomError('notInRoom');
+  private require(who: Player): Human {
+    const human = this.find(who);
+    if (!human) throw new ClientError('notInRoom');
     return human;
   }
 
-  private requireHost(playerId: string) {
-    this.require(playerId);
-    if (playerId !== this.actingHostId()) throw new RoomError('notHost');
+  private requireHost(who: Player) {
+    if (this.require(who).playerId !== this.actingHostId()) throw new ClientError('notHost');
   }
 }

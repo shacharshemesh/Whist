@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { useLanguage } from '@/i18n';
+import { signOut, useAuth } from '@/lib/auth';
 
 export function Shell({ children }: { children: ReactNode }) {
   const { language, dir, t, setLanguage } = useLanguage();
@@ -17,6 +18,7 @@ export function Shell({ children }: { children: ReactNode }) {
           {t.title}
         </Link>
         <nav className="flex items-center gap-1">
+          <Account />
           <button
             className="min-h-11 rounded-lg px-3 hover:bg-felt-light"
             lang={language === 'he' ? 'en' : 'he'}
@@ -28,5 +30,34 @@ export function Shell({ children }: { children: ReactNode }) {
       </header>
       <main className="flex flex-1 flex-col pb-4">{children}</main>
     </div>
+  );
+}
+
+/** The signed-in account, or a way to sign in. */
+function Account() {
+  const { t } = useLanguage();
+  const { pathname } = useLocation();
+  const auth = useAuth();
+  if (!auth || pathname === '/signin') return null;
+  if (!auth.user) {
+    return (
+      <Link to={`/signin?next=${encodeURIComponent(pathname)}`} className="flex min-h-11 items-center rounded-lg px-3 hover:bg-felt-light">
+        {t.signIn}
+      </Link>
+    );
+  }
+  // In a game the seat belongs to the account, so signing out there would lose it.
+  const inRoom = pathname.startsWith('/room/');
+  return (
+    <>
+      <span className="max-w-32 truncate px-2 font-medium">
+        <bdi>{auth.user.name}</bdi>
+      </span>
+      {!inRoom && (
+        <button className="min-h-11 rounded-lg px-3 hover:bg-felt-light" onClick={() => void signOut()}>
+          {t.signOut}
+        </button>
+      )}
+    </>
   );
 }

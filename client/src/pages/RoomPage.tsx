@@ -4,13 +4,19 @@ import { Lobby } from '@/components/Lobby';
 import { NicknameField } from '@/components/NicknameField';
 import { Table } from '@/components/Table';
 import { useLanguage } from '@/i18n';
+import { useAuth } from '@/lib/auth';
 import { nicknameStore, request, watchRoom, type RequestError, type Send } from '@/lib/client';
 import type { RoomView } from '@whist/shared/protocol';
 
 export function RoomPage() {
+  const { t } = useLanguage();
   const code = useParams<'code'>().code!.toUpperCase();
-  const nickname = nicknameStore.use();
+  const auth = useAuth();
+  const saved = nicknameStore.use();
 
+  // Until the server says whether this browser is signed in, it isn't known which name to join with.
+  if (!auth) return <p className="m-auto text-muted">{t.connecting}</p>;
+  const nickname = auth.user?.name ?? saved;
   if (!nickname) return <AskNickname code={code} />;
   return <Room key={code} code={code} nickname={nickname} />;
 }
@@ -31,6 +37,9 @@ function AskNickname({ code }: { code: string }) {
       </h1>
       <NicknameField value={value} onChange={setValue} />
       <button className="btn btn-primary w-full">{t.joinRoom}</button>
+      <Link to={`/signin?next=${encodeURIComponent(`/room/${code}`)}`} className="block text-center text-muted underline underline-offset-4">
+        {t.orSignIn}
+      </Link>
     </form>
   );
 }

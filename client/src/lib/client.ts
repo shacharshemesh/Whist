@@ -4,6 +4,8 @@ import { createStored } from './stored';
 
 export const nicknameStore = createStored('Whist.nickname', { remember: true });
 const tokenStore = createStored('Whist.token');
+/** Keeps the whole browser signed in. Signing in or out in one tab reconnects the others with the change. */
+export const sessionStore = createStored('Whist.session', { shared: true, onOtherTab: () => reconnect() });
 
 /** The secret that lets this tab return to its seat after a refresh. */
 function getToken() {
@@ -19,9 +21,15 @@ function getToken() {
 let socket: Socket | undefined;
 
 export function getSocket() {
-  socket ??= io({ autoConnect: false, auth: (done) => done({ token: getToken() }) });
+  // Read on every connection, so a reconnect brings the current session.
+  socket ??= io({ autoConnect: false, auth: (done) => done({ token: getToken(), session: sessionStore.get() || undefined }) });
   if (!socket.active) socket.connect();
   return socket;
+}
+
+/** Connects again, so the server sees a new session. */
+export function reconnect() {
+  getSocket().disconnect().connect();
 }
 
 export async function request<E extends keyof Requests>(

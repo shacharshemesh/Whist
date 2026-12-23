@@ -65,4 +65,4 @@ They can be set in the environment or in `.env` in the project root.
 - `server`: rooms and sockets, built with NestJS. The server checks every move and sends each player only their own cards. Rooms are saved to PostgreSQL with TypeORM.
 - `shared`: the rules as pure functions, the bots, and the messages the client and server exchange.
 
-There are no accounts. The browser remembers the last nickname, and scores belong to one game in one room. Every room and game is saved to the database, so restarting the server doesn't end running games: players return to their seats when their pages reconnect.
+Players can create an account with an email and password, or play as a guest with a nickname, which the browser remembers. Signed in, a player keeps their seat from any tab or device. Every room and game is saved to the database, so restarting the server doesn't end running games: players return to their seats when their pages reconnect.

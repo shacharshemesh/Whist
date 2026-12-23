@@ -4,6 +4,7 @@ import type { Card, GameView, PlayerCount } from './game/types';
 export const tokenSchema = z.string().regex(/^[0-9a-f]{64}$/);
 const nickname = z.string().trim().min(1).max(20);
 const playerCount = z.union([z.literal(3), z.literal(4)]);
+const email = z.string().trim().toLowerCase().pipe(z.email().max(254));
 const card = z.custom<Card>((value) => typeof value === 'string' && /^[CDHS]([2-9]|1[0-4])$/.test(value));
 
 export const schemas = {
@@ -17,6 +18,8 @@ export const schemas = {
       .regex(/^[A-Z2-9]{5}$/),
   }),
   settings: z.object({ playerCount, totalHands: z.number().int() }),
+  register: z.object({ name: nickname, email, password: z.string().min(8).max(200) }),
+  login: z.object({ email, password: z.string().min(1).max(200) }),
   action: z.discriminatedUnion('type', [
     z.object({ type: z.literal('pass') }),
     z.object({ type: z.literal('bidTrump'), count: z.number().int(), suit: z.enum(['C', 'D', 'H', 'S']) }),
@@ -35,7 +38,10 @@ export type ErrorCode =
   | 'tooManyPlayers'
   | 'illegalAction'
   | 'serverFull'
-  | 'serverError';
+  | 'serverError'
+  | 'emailTaken'
+  | 'badCredentials'
+  | 'tooManyAttempts';
 
 export type Result<T = null> = { ok: true; data: T } | { ok: false; error: ErrorCode };
 export type Ack<T = null> = (result: Result<T>) => void;
@@ -59,6 +65,23 @@ export interface RoomView {
   game: GameView | null;
 }
 
+/** The signed-in player, as they see themselves. */
+export interface UserView {
+  name: string;
+  email: string | null;
+}
+
+export interface AuthState {
+  /** Null for a guest. */
+  user: UserView | null;
+}
+
+export interface SignedIn {
+  /** Secret that keeps this browser signed in. Sent when connecting; never shown to other players. */
+  session: string;
+  user: UserView;
+}
+
 /** Client to server: payload and the data returned in the acknowledgement. */
 export interface Requests {
   'room:create': [z.input<typeof schemas.create>, { code: string }];
@@ -69,6 +92,10 @@ export interface Requests {
   'room:leave': [null, null];
   'game:action': [z.input<typeof schemas.action>, null];
   'game:next': [null, null];
+  'auth:session': [null, AuthState];
+  'auth:register': [z.input<typeof schemas.register>, SignedIn];
+  'auth:login': [z.input<typeof schemas.login>, SignedIn];
+  'auth:logout': [null, null];
 }
 
 export type ClientEvents = {

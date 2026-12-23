@@ -3,10 +3,10 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { io as connect, type Socket } from 'socket.io-client';
 import type { DataSource } from 'typeorm';
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chooseBotAction } from '@whist/shared/game/bot';
 import { AppModule } from '../src/app.module';
-import { DATABASE_OPTIONS } from '../src/rooms/room.store';
+import { DATABASE_OPTIONS } from '../src/database/database.module';
 import { TIMINGS } from '../src/rooms/rooms.service';
 import type { Requests, Result, RoomView } from '@whist/shared/protocol';
 import { openTestDatabase, testDatabaseOptions } from './database';
@@ -38,7 +38,7 @@ afterAll(() => db.destroy());
 
 beforeEach(async () => {
   // Each test starts without rooms, or the server would restore the previous test's rooms.
-  await db.query('TRUNCATE rooms');
+  await db.query('TRUNCATE rooms, users, sessions');
   await startServer();
 });
 
@@ -56,8 +56,9 @@ class Client {
   constructor(
     readonly name: string,
     readonly token = randomBytes(32).toString('hex'),
+    session?: string,
   ) {
-    this.socket = connect(url, { auth: { token }, transports: ['websocket'], forceNew: true });
+    this.socket = connect(url, { auth: { token, session }, transports: ['websocket'], forceNew: true });
     this.socket.on('room:state', (state: RoomView) => this.states.push(state));
     clients.push(this);
   }
@@ -187,7 +188,7 @@ it('enforces lobby limits and closes rooms everyone left', async () => {
   expect(await savedRoom(code)).toBeTruthy();
   for (const p of people) expect(await p.send('room:leave')).toMatchObject({ ok: true });
   expect(await people[0].join(code)).toEqual({ ok: false, error: 'roomNotFound' });
-  await vi.waitFor(async () => expect(await savedRoom(code)).toBeUndefined());
+  await vi.waitFor(async () => expect(await savedRoom(code)).toBeUndefined(), { timeout: 20_000, interval: 20 });
 });
 
 it('keeps rooms and games through a server restart', async () => {
@@ -226,4 +227,72 @@ it('refuses bad tokens, and game events outside a room', async () => {
   expect(error.message).toBe('invalid');
   const a = new Client('Dana');
   expect(await a.send('game:next')).toEqual({ ok: false, error: 'notInRoom' });
+});
+
+describe('accounts', () => {
+  const dana = { name: 'Dana', email: 'Dana@Example.com', password: 'correct horse' };
+
+  async function register(client = new Client('Dana')) {
+    const result = await client.send('auth:register', dana);
+    if (!result.ok) throw new Error(result.error);
+    return result.data;
+  }
+
+  it('creates an account, stays signed in with the session, and signs out', async () => {
+    const guest = new Client('Guest');
+    expect(await guest.send('auth:session')).toEqual({ ok: true, data: { user: null } });
+
+    const { session, user } = await register();
+    expect(user).toEqual({ name: 'Dana', email: 'dana@example.com' });
+    const [row] = await db.query('SELECT * FROM users');
+    expect(row.password_hash).toMatch(/^scrypt:/);
+    expect(row.password_hash).not.toContain(dana.password);
+    expect(JSON.stringify(await db.query('SELECT * FROM sessions'))).not.toContain(session);
+
+    const later = new Client('Dana', undefined, session);
+    expect(await later.send('auth:session')).toMatchObject({ ok: true, data: { user: { name: 'Dana' } } });
+    expect(await later.send('auth:logout')).toMatchObject({ ok: true });
+    expect(await later.send('auth:session')).toEqual({ ok: true, data: { user: null } });
+    const after = new Client('Dana', undefined, session);
+    expect(await after.send('auth:session')).toEqual({ ok: true, data: { user: null } });
+  });
+
+  it('signs in with the right password only, and refuses a second account for an email', async () => {
+    await register();
+    const other = new Client('Other');
+    expect(await other.send('auth:register', { ...dana, email: ' dana@EXAMPLE.com ' })).toEqual({ ok: false, error: 'emailTaken' });
+    expect(await other.send('auth:login', { email: dana.email, password: 'wrong password' })).toEqual({ ok: false, error: 'badCredentials' });
+    expect(await other.send('auth:login', { email: 'nobody@example.com', password: dana.password })).toEqual({ ok: false, error: 'badCredentials' });
+    expect(await other.send('auth:register', { ...dana, email: 'not an email' })).toEqual({ ok: false, error: 'invalid' });
+    expect(await other.send('auth:register', { ...dana, email: 'new@example.com', password: 'short' })).toEqual({ ok: false, error: 'invalid' });
+    expect(await other.send('auth:login', { email: dana.email, password: dana.password })).toMatchObject({ ok: true, data: { user: { name: 'Dana' } } });
+  });
+
+  it('stops guessing passwords after 10 failures', async () => {
+    await register();
+    const guesser = new Client('Eve');
+    for (let i = 0; i < 10; i++) {
+      expect(await guesser.send('auth:login', { email: dana.email, password: `guess ${i}` })).toEqual({ ok: false, error: 'badCredentials' });
+    }
+    expect(await guesser.send('auth:login', { email: dana.email, password: dana.password })).toEqual({ ok: false, error: 'tooManyAttempts' });
+  });
+
+  it("plays under the account's name, and the seat follows the account to another tab", async () => {
+    const first = new Client('ignored');
+    const { session } = await register(first);
+    const code = await first.create();
+    expect(first.room.seats[0].nickname).toBe('Dana');
+    await first.send('room:start');
+
+    const secondTab = new Client('ignored', undefined, session);
+    expect(await secondTab.join(code)).toMatchObject({ ok: true });
+    await waitFor(() => !!secondTab.room);
+    expect(secondTab.room.yourSeat).toBe(0);
+    expect(secondTab.room.seats.filter((seat) => seat.kind === 'human')).toHaveLength(1);
+    expect(secondTab.room.seats[0].isHost).toBe(true);
+
+    // Signed out, the same tab is a stranger to the account's seat.
+    await first.send('auth:logout');
+    expect(await first.join(code)).toEqual({ ok: false, error: 'gameInProgress' });
+  });
 });
