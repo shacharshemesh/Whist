@@ -5,10 +5,8 @@ export interface UserRow {
   /** Lowercase. Unique among accounts that have one. */
   email: string | null;
   name: string;
-  /** See password.ts. Null for an account that only signs in with Google. */
-  passwordHash: string | null;
-  /** Google's id for the account the user signs in with, if any. */
-  googleId: string | null;
+  /** See password.ts. */
+  passwordHash: string;
   createdAt?: Date;
 }
 
@@ -29,14 +27,10 @@ export const UserEntity = new EntitySchema<UserRow>({
     id: { type: 'uuid', primary: true, primaryKeyConstraintName: 'PK_users' },
     email: { type: 'varchar', length: 254, nullable: true },
     name: { type: 'varchar', length: 20 },
-    passwordHash: { name: 'password_hash', type: 'varchar', length: 200, nullable: true },
-    googleId: { name: 'google_id', type: 'varchar', length: 255, nullable: true },
+    passwordHash: { name: 'password_hash', type: 'varchar', length: 200 },
     createdAt: { name: 'created_at', type: 'timestamptz', createDate: true },
   },
-  uniques: [
-    { name: 'UQ_users_email', columns: ['email'] },
-    { name: 'UQ_users_google', columns: ['googleId'] },
-  ],
+  uniques: [{ name: 'UQ_users_email', columns: ['email'] }],
 });
 
 export const SessionEntity = new EntitySchema<SessionRow>({

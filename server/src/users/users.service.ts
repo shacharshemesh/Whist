@@ -3,7 +3,6 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { UserView } from '@whist/shared/protocol';
 import { DataSource, MoreThan, QueryFailedError } from 'typeorm';
 import { ClientError } from '../common/client-error';
-import type { GoogleProfile } from './google';
 import { PointsService } from './points.service';
 import { DECOY_HASH, hashPassword, verifyPassword } from './password';
 import { SessionEntity, UserEntity, type UserRow } from './user.entity';
@@ -37,7 +36,7 @@ export class UsersService {
   }
 
   async register(name: string, email: string, password: string): Promise<SignedInUser> {
-    const user: UserRow = { id: randomUUID(), name, email, passwordHash: await hashPassword(password), googleId: null };
+    const user: UserRow = { id: randomUUID(), name, email, passwordHash: await hashPassword(password) };
     try {
       await this.users.insert(user);
     } catch (error) {
@@ -50,39 +49,7 @@ export class UsersService {
   async login(email: string, password: string): Promise<SignedInUser> {
     const user = await this.users.findOneBy({ email });
     const ok = await verifyPassword(password, user?.passwordHash ?? DECOY_HASH);
-    if (!user?.passwordHash || !ok) throw new ClientError('badCredentials');
-    return toSignedIn(user);
-  }
-
-  /**
-   * The account for a Google sign-in: the one already linked to it, else the one with the same email if
-   * Google has verified that email (which links them), else a new account.
-   */
-  async signInWithGoogle(profile: GoogleProfile): Promise<SignedInUser> {
-    const linked = await this.users.findOneBy({ googleId: profile.googleId });
-    if (linked) return toSignedIn(linked);
-    const email = profile.emailVerified ? profile.email : null;
-    if (email) {
-      const existing = await this.users.findOneBy({ email });
-      if (existing) {
-        await this.users.update({ id: existing.id }, { googleId: profile.googleId });
-        return toSignedIn(existing);
-      }
-    }
-    const user: UserRow = {
-      id: randomUUID(),
-      name: [...(profile.name?.trim() || email?.split('@')[0] || 'Player')].slice(0, 20).join(''),
-      email,
-      passwordHash: null,
-      googleId: profile.googleId,
-    };
-    try {
-      await this.users.insert(user);
-    } catch (error) {
-      // Two sign-ins for the same new Google account at once: the other one created it.
-      if (isUniqueViolation(error)) return this.signInWithGoogle(profile);
-      throw error;
-    }
+    if (!user || !ok) throw new ClientError('badCredentials');
     return toSignedIn(user);
   }
 

@@ -1,6 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { GoogleButton } from '@/components/GoogleButton';
 import { useLanguage } from '@/i18n';
 import { signIn, useAuth } from '@/lib/auth';
 import type { RequestError } from '@/lib/client';
@@ -15,8 +14,7 @@ export function SignInPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const next = safeNext(params.get('next'));
-  const auth = useAuth();
-  const user = auth?.user;
+  const user = useAuth()?.user;
   const [mode, setMode] = useState<'login' | 'register'>(params.get('mode') === 'register' ? 'register' : 'login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -44,21 +42,6 @@ export function SignInPage() {
   return (
     <div className="m-auto w-full max-w-sm space-y-6 py-6">
       <h1 className="text-2xl font-bold">{registering ? t.createAccount : t.signIn}</h1>
-      {auth?.googleClientId && (
-        <>
-          <GoogleButton
-            clientId={auth.googleClientId}
-            onCredential={async (credential) => {
-              setError(null);
-              const result = await signIn('auth:google', { credential });
-              if (!result.ok) setError(result.error);
-            }}
-          />
-          <p className="flex items-center gap-3 text-sm text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
-            {t.or}
-          </p>
-        </>
-      )}
       <form onSubmit={submit} className="space-y-4">
         {registering && (
           <label className="block">

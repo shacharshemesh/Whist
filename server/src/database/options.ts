@@ -8,6 +8,7 @@ import { CreateRooms1798042154228 } from './migrations/1798042154228-CreateRooms
 import { CreateUsers1798045032529 } from './migrations/1798045032529-CreateUsers';
 import { AddGoogleSignIn1798045308405 } from './migrations/1798045308405-AddGoogleSignIn';
 import { AddPoints1798045526043 } from './migrations/1798045526043-AddPoints';
+import { RemoveGoogleSignIn1798120926233 } from './migrations/1798120926233-RemoveGoogleSignIn';
 
 // Settings come from the environment, or from .env in the project root (see .env.example).
 // Variables already set in the environment win over the file.
@@ -20,6 +21,7 @@ const migrations = [
   CreateUsers1798045032529,
   AddGoogleSignIn1798045308405,
   AddPoints1798045526043,
+  RemoveGoogleSignIn1798120926233,
 ];
 
 export function databaseOptions(database = process.env.DB_NAME ?? 'whist'): DataSourceOptions {

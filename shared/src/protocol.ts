@@ -20,7 +20,6 @@ export const schemas = {
   settings: z.object({ playerCount, totalHands: z.number().int() }),
   register: z.object({ name: nickname, email, password: z.string().min(8).max(200) }),
   login: z.object({ email, password: z.string().min(1).max(200) }),
-  google: z.object({ credential: z.string().min(1).max(8000) }),
   action: z.discriminatedUnion('type', [
     z.object({ type: z.literal('pass') }),
     z.object({ type: z.literal('bidTrump'), count: z.number().int(), suit: z.enum(['C', 'D', 'H', 'S']) }),
@@ -42,8 +41,7 @@ export type ErrorCode =
   | 'serverError'
   | 'emailTaken'
   | 'badCredentials'
-  | 'tooManyAttempts'
-  | 'googleFailed';
+  | 'tooManyAttempts';
 
 export type Result<T = null> = { ok: true; data: T } | { ok: false; error: ErrorCode };
 export type Ack<T = null> = (result: Result<T>) => void;
@@ -79,8 +77,6 @@ export interface UserView {
 export interface AuthState {
   /** Null for a guest. */
   user: UserView | null;
-  /** Google's OAuth client id for the sign-in button, or null when Google sign-in isn't set up. */
-  googleClientId: string | null;
 }
 
 export interface SignedIn {
@@ -102,7 +98,6 @@ export interface Requests {
   'auth:session': [null, AuthState];
   'auth:register': [z.input<typeof schemas.register>, SignedIn];
   'auth:login': [z.input<typeof schemas.login>, SignedIn];
-  'auth:google': [z.input<typeof schemas.google>, SignedIn];
   'auth:logout': [null, null];
 }
 

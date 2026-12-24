@@ -42,14 +42,14 @@ export function useAuth() {
   );
 }
 
-type SignInEvent = 'auth:login' | 'auth:register' | 'auth:google';
+type SignInEvent = 'auth:login' | 'auth:register';
 
 export async function signIn<E extends SignInEvent>(event: E, payload: Requests[E][0]) {
   const result = await request(event, payload);
   if (result.ok) {
     // This socket is signed in now; the saved session signs in later connections and other tabs.
     sessionStore.set(result.data.session);
-    setAuth({ googleClientId: null, ...auth, user: result.data.user });
+    setAuth({ ...auth, user: result.data.user });
   }
   return result;
 }
@@ -57,5 +57,5 @@ export async function signIn<E extends SignInEvent>(event: E, payload: Requests[
 export async function signOut() {
   await request('auth:logout', null);
   sessionStore.set('');
-  setAuth({ googleClientId: null, ...auth, user: null });
+  setAuth({ ...auth, user: null });
 }
